@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <meta charset="utf-8">
 <title>节拍·音高·上下序列</title>
 <style>
@@ -9,6 +9,8 @@
   #drop.over { border-color:#5ad1e6; color:#5ad1e6; }
   canvas { width:100%; background:#0b0d14; border-radius:8px; margin-top:14px; }
   .row { display:flex; gap:16px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  button.bind { min-width:64px; padding:6px 12px; font-size:13px; background:#1d2740; }
+  button.bind.waiting { background:#5a3a1f; }
   button { background:#2a3a6b; color:#dde3f0; border:0; border-radius:8px; padding:11px 20px; font-size:15px; cursor:pointer; }
   @media (pointer: coarse), (max-width: 720px) {
     button { padding:16px 26px; font-size:17px; }
@@ -45,6 +47,8 @@
     <input id="level" type="range" min="1" max="5" step="1" value="3">
     <span id="levelName">普通</span>
   </label>
+  <label>上键 <button id="bindUp" class="bind" type="button">↑</button></label>
+  <label>下键 <button id="bindDown" class="bind" type="button">↓</button></label>
   <button id="go" disabled>分析</button>
   <button id="play" disabled>试听</button>
   <button id="game" disabled>试玩 ↑/↓</button>
@@ -738,12 +742,87 @@ function answer(dir) {
   while (game.idx < game.notes.length && game.judged.has(game.idx)) game.idx++
 }
 
+// ───────────────────── 按键绑定 ─────────────────────
+// 每个方向可以绑一个键或一个鼠标键，存在 localStorage 里。
+const BIND_KEY = 'rhythm.bindings'
+const DEFAULT_BIND = { up: { type: 'key', code: 'ArrowUp' }, down: { type: 'key', code: 'ArrowDown' } }
+let bindings = (() => {
+  try { return { ...DEFAULT_BIND, ...(JSON.parse(localStorage.getItem(BIND_KEY)) ?? {}) } }
+  catch { return { ...DEFAULT_BIND } }
+})()
+let capturing = null    // 'up' | 'down'，正在等用户按
+
+const MOUSE_NAMES = ['左键', '中键', '右键', '侧键1', '侧键2']
+
+function bindLabel(b) {
+  if (!b) return '未设'
+  if (b.type === 'mouse') return MOUSE_NAMES[b.button] ?? `鼠标${b.button}`
+  return b.code
+    .replace('Arrow', '')
+    .replace('Left', '')
+    .replace('Right', '')
+    .replace('Space', 'Space')
+    .replace('Control', 'Ctrl')
+    .replace('Shift', 'Shift')
+    || b.code
+}
+
+function renderBindings() {
+  for (const dir of ['up', 'down']) {
+    const el = document.getElementById(dir === 'up' ? 'bindUp' : 'bindDown')
+    el.textContent = capturing === dir ? '按一个键…' : bindLabel(bindings[dir])
+    el.classList.toggle('waiting', capturing === dir)
+  }
+}
+
+function startCapture(dir) {
+  capturing = dir
+  renderBindings()
+}
+
+for (const dir of ['up', 'down']) {
+  document.getElementById(dir === 'up' ? 'bindUp' : 'bindDown')
+    .addEventListener('click', () => startCapture(dir))
+}
+
+function matchesKey(b, e) { return b && b.type === 'key' && b.code === e.code }
+function matchesMouse(b, e) { return b && b.type === 'mouse' && b.button === e.button }
+
 document.addEventListener('keydown', (e) => {
-  const dir = e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : null
-  if (!dir) return
-  e.preventDefault()
-  answer(dir)
+  if (capturing) {
+    // Esc 取消；其余键都收下
+    e.preventDefault()
+    if (e.code === 'Escape') { capturing = null; renderBindings(); return }
+    bindings[capturing] = { type: 'key', code: e.code }
+    localStorage.setItem(BIND_KEY, JSON.stringify(bindings))
+    capturing = null
+    renderBindings()
+    return
+  }
+  if (matchesKey(bindings.up, e)) { e.preventDefault(); answer('up'); return }
+  if (matchesKey(bindings.down, e)) { e.preventDefault(); answer('down') }
+}, true)
+
+document.addEventListener('mousedown', (e) => {
+  if (capturing) {
+    e.preventDefault()
+    bindings[capturing] = { type: 'mouse', button: e.button }
+    localStorage.setItem(BIND_KEY, JSON.stringify(bindings))
+    capturing = null
+    renderBindings()
+    return
+  }
+  if (matchesMouse(bindings.up, e)) { e.preventDefault(); answer('up'); return }
+  if (matchesMouse(bindings.down, e)) { e.preventDefault(); answer('down') }
+}, true)
+
+// 绑了右键/侧键就别弹菜单
+document.addEventListener('contextmenu', (e) => {
+  if (bindings.up?.button === 2 || bindings.down?.button === 2) e.preventDefault()
 })
+
+renderBindings()
+
 
 // 手机：点上半屏算 ↑，下半屏算 ↓；底部两个大按钮也走这里
 document.addEventListener('touchstart', (e) => {
@@ -810,6 +889,7 @@ for (const [id, dir] of [['padUp', 'up'], ['padDown', 'down']]) {
   }
 }
 </script>
+
 
 
 
