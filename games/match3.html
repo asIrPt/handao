@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>开心消消乐</title>
+<style>
+  :root {
+    --piece-size: 34px;
+    --bg: #141a2e;
+    --panel: #1f2a44;
+    --text: #eaf0ff;
+    --muted: #93a2c8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: radial-gradient(1200px 700px at 50% -10%, #24304f 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+    overscroll-behavior: none;
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    max-width: 430px;
+  }
+  header { text-align: center; }
+  h1 { font-size: 24px; letter-spacing: 2px; margin-bottom: 8px; }
+  h1 span { color: #ffd166; }
+  .hud { display: flex; gap: 10px; width: 100%; }
+  .stat {
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid #33406080;
+    border-radius: 12px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .stat .label { font-size: 12px; color: var(--muted); }
+  .stat .value { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; color: #ffd166; }
+
+  .board {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background: #0c1222;
+    border-radius: 16px;
+    border: 1px solid #33406080;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    overflow: hidden;
+    touch-action: none;
+    contain: layout style;
+  }
+  .board::before {
+    content: "";
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+    background-size: 12.5% 12.5%;
+    pointer-events: none;
+  }
+
+  .piece {
+    position: absolute;
+    left: 0; top: 0;
+    width: 12.5%; height: 12.5%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--piece-size) * .62);
+    line-height: 1;
+    border-radius: 22%;
+    will-change: transform, opacity;
+    transition: transform .2s cubic-bezier(.2,.75,.3,1), opacity .2s;
+    pointer-events: none;
+    text-shadow: 0 2px 3px rgba(0,0,0,.25);
+  }
+  .piece.t0 { background: linear-gradient(160deg, #ffe0e6, #ffb3c1); }
+  .piece.t1 { background: linear-gradient(160deg, #ffe8d0, #ffc98a); }
+  .piece.t2 { background: linear-gradient(160deg, #d9ecff, #a8c9f5); }
+  .piece.t3 { background: linear-gradient(160deg, #efe0ff, #cbb3f0); }
+  .piece.t4 { background: linear-gradient(160deg, #e2ffe9, #a5e8b4); }
+  .piece.t5 { background: linear-gradient(160deg, #fff8c9, #ffe58a); }
+  .piece.selected { box-shadow: 0 0 0 3px #fff, 0 0 0 6px #ffb703, 0 0 22px rgba(255,183,3,.8); }
+  .piece.flash { animation: flash .32s ease; }
+  @keyframes flash { 0%,100% { filter: brightness(1); } 50% { filter: brightness(1.55); } }
+
+  .combo {
+    position: absolute; left: 50%; top: 40%;
+    transform: translate(-50%, -50%) scale(.6);
+    font-size: clamp(26px, 8vw, 44px);
+    font-weight: 900;
+    color: #fff;
+    text-shadow: 0 2px 0 #b45309, 0 4px 14px rgba(0,0,0,.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .15s, transform .2s cubic-bezier(.2,.9,.3,1.4);
+    white-space: nowrap;
+  }
+  .combo.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+  .toast {
+    position: absolute; left: 50%; bottom: 14%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,.6);
+    color: #fff; font-size: 14px;
+    padding: 8px 16px; border-radius: 999px;
+    opacity: 0; pointer-events: none;
+    transition: opacity .2s;
+  }
+  .toast.show { opacity: 1; }
+
+  .toolbar { display: flex; gap: 10px; width: 100%; }
+  .btn {
+    flex: 1;
+    appearance: none; border: 0; cursor: pointer;
+    background: linear-gradient(180deg, #ff9f1c, #f77f00);
+    color: #3a1d00; font-weight: 800; font-size: 15px;
+    padding: 12px 18px; border-radius: 14px;
+    box-shadow: 0 8px 20px rgba(247,127,0,.3);
+    touch-action: manipulation;
+  }
+  .btn:active { transform: translateY(1px) scale(.98); }
+  .btn.ghost { background: #2a3655; color: var(--text); box-shadow: none; }
+  .hint { color: var(--muted); font-size: 12px; text-align: center; line-height: 1.7; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🐾 <span>开心消消乐</span></h1>
+      <div class="hud">
+        <div class="stat"><div class="label">得分</div><div class="value" id="score">0</div></div>
+        <div class="stat"><div class="label">最高分</div><div class="value" id="high">0</div></div>
+      </div>
+    </header>
+
+    <div class="board" id="board">
+      <div class="combo" id="combo"></div>
+      <div class="toast" id="toast"></div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn" id="shuffleBtn">🔀 洗牌</button>
+      <button class="btn ghost" id="restartBtn">🔄 重新开始</button>
+    </div>
+
+    <div class="hint">点击两个相邻的方块，或滑动一个方块来交换 · 3 个及以上连线即可消除</div>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  const COLS = 8, ROWS = 8;
+  const TYPES = [
+    { emoji: "🐱" }, { emoji: "🐶" }, { emoji: "🐰" },
+    { emoji: "🐻" }, { emoji: "🐼" }, { emoji: "🦊" },
+  ];
+
+  const board = document.getElementById("board");
+  const scoreEl = document.getElementById("score");
+  const highEl = document.getElementById("high");
+  const comboEl = document.getElementById("combo");
+  const toastEl = document.getElementById("toast");
+  const restartBtn = document.getElementById("restartBtn");
+  const shuffleBtn = document.getElementById("shuffleBtn");
+
+  let grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+  const pieces = new Map();   // id -> piece
+  let nextId = 1;
+
+  let score = 0, high = 0, combo = 0;
+  let state = "idle";          // idle | busy
+  let sel = null;
+  let dragStart = null, dragging = false;
+  let toastTimer = 0, comboTimer = 0;
+
+  try { high = parseInt(localStorage.getItem("match3-high") || "0", 10) || 0; } catch (e) {}
+  highEl.textContent = high;
+
+  // ---- 音效 ----
+  let audioCtx = null;
+  function ensureAudio() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+    } catch (e) {}
+  }
+  function tone(o) {
+    if (!audioCtx) return;
+    try {
+      const t0 = audioCtx.currentTime + (o.delay || 0);
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = o.type || "sine";
+      osc.frequency.setValueAtTime(o.freq, t0);
+      if (o.freqEnd) osc.frequency.exponentialRampToValueAtTime(o.freqEnd, t0 + o.dur);
+      const peak = o.gain || 0.05;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + o.dur);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(t0); osc.stop(t0 + o.dur + 0.03);
+    } catch (e) {}
+  }
+  function playSwap() {
+    ensureAudio();
+    tone({ freq: 300, dur: .05, type: "triangle", gain: .035 });
+  }
+  function playClear(n) {
+    ensureAudio();
+    const step = Math.min(n, 12) * 14; // 消除越多，音调越高
+    tone({ freq: 460 + step, dur: .1, type: "triangle", gain: .07 });
+    tone({ freq: 620 + step, dur: .1, type: "triangle", gain: .06, delay: .045 });
+    tone({ freq: 830 + step, dur: .14, type: "triangle", gain: .06, delay: .09 });
+    tone({ freq: 1100 + step, dur: .2, type: "sine", gain: .045, delay: .14 });
+  }
+  function playSpecial() {
+    ensureAudio();
+    tone({ freq: 440, dur: .14, type: "sawtooth", gain: .05 });
+    tone({ freq: 587, dur: .14, type: "sawtooth", gain: .05, delay: .06 });
+    tone({ freq: 740, dur: .16, type: "sawtooth", gain: .055, delay: .12 });
+    tone({ freq: 988, dur: .22, type: "triangle", gain: .05, delay: .18 });
+    tone({ freq: 1318, dur: .3, type: "sine", gain: .04, delay: .24 });
+  }
+
+  // ---- 基础工具 ----
+  const randType = () => Math.floor(Math.random() * TYPES.length);
+
+  function createPiece(type, row, col) {
+    const el = document.createElement("div");
+    el.className = `piece t${type}`;
+    el.textContent = TYPES[type].emoji;
+    const p = { id: nextId++, type, row, col, el };
+    pieces.set(p.id, p);
+    return p;
+  }
+
+  function position(p, animate) {
+    p.el.style.transition = animate
+      ? "transform .2s cubic-bezier(.2,.75,.3,1), opacity .2s"
+      : "none";
+    p.el.style.transform = `translate(${p.col * 100}%, ${p.row * 100}%)`;
+  }
+
+  function popPiece(p) {
+    p.el.style.transition = "transform .18s ease-in, opacity .18s ease-in";
+    p.el.style.transform = `translate(${p.col * 100}%, ${p.row * 100}%) scale(0)`;
+    p.el.style.opacity = "0";
+  }
+
+  function updateCellSize() {
+    const cell = board.clientWidth / COLS;
+    document.documentElement.style.setProperty("--piece-size", cell + "px");
+  }
+
+  // ---- 初始棋盘 ----
+  function createsMatchAt(r, c, type) {
+    if (c >= 2 && grid[r][c-1] && grid[r][c-1].type === type && grid[r][c-2] && grid[r][c-2].type === type) return true;
+    if (r >= 2 && grid[r-1][c] && grid[r-1][c].type === type && grid[r-2][c] && grid[r-2][c].type === type) return true;
+    return false;
+  }
+
+  function initBoard() {
+    board.querySelectorAll(".piece").forEach(el => el.remove());
+    pieces.clear();
+    grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        let type;
+        do { type = randType(); } while (createsMatchAt(r, c, type));
+        const p = createPiece(type, r, c);
+        position(p, false);
+        board.appendChild(p.el);
+        grid[r][c] = p;
+      }
+    }
+    if (!hasAnyMove()) shuffle();
+  }
+
+  function shuffle() {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      for (const p of pieces.values()) {
+        p.type = randType();
+        p.el.textContent = TYPES[p.type].emoji;
+        p.el.className = `piece t${p.type}`;
+      }
+      if (findMatches().matched.size === 0 && hasAnyMove()) return;
+    }
+    initBoard();
+  }
+
+  // ---- 匹配检测 ----
+  function findMatches() {
+    const matched = new Set();
+    const segments = [];
+    for (let r = 0; r < ROWS; r++) {
+      let c = 0;
+      while (c < COLS) {
+        const p = grid[r][c];
+        if (!p) { c++; continue; }
+        let end = c;
+        while (end + 1 < COLS && grid[r][end + 1] && grid[r][end + 1].type === p.type) end++;
+        const len = end - c + 1;
+        if (len >= 3) {
+          for (let k = c; k <= end; k++) matched.add(grid[r][k].id);
+          segments.push({ len, orientation: "h", index: r, type: p.type });
+        }
+        c = end + 1;
+      }
+    }
+    for (let c = 0; c < COLS; c++) {
+      let r = 0;
+      while (r < ROWS) {
+        const p = grid[r][c];
+        if (!p) { r++; continue; }
+        let end = r;
+        while (end + 1 < ROWS && grid[end + 1][c] && grid[end + 1][c].type === p.type) end++;
+        const len = end - r + 1;
+        if (len >= 3) {
+          for (let k = r; k <= end; k++) matched.add(grid[k][c].id);
+          segments.push({ len, orientation: "v", index: c, type: p.type });
+        }
+        r = end + 1;
+      }
+    }
+    return { matched, segments };
+  }
+
+  function createsAnyMatch() {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const t = grid[r][c] ? grid[r][c].type : null;
+        if (t == null) continue;
+        if (c + 2 < COLS && grid[r][c+1] && grid[r][c+1].type === t && grid[r][c+2] && grid[r][c+2].type === t) return true;
+        if (r + 2 < ROWS && grid[r+1][c] && grid[r+1][c].type === t && grid[r+2][c] && grid[r+2][c].type === t) return true;
+      }
+    }
+    return false;
+  }
+
+  function swapTypes(a, b) { const t = a.type; a.type = b.type; b.type = t; }
+
+  function hasAnyMove() {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const a = grid[r][c];
+        if (!a) continue;
+        if (c + 1 < COLS) {
+          const b = grid[r][c + 1];
+          if (b) {
+            swapTypes(a, b);
+            const ok = createsAnyMatch();
+            swapTypes(a, b);
+            if (ok) return true;
+          }
+        }
+        if (r + 1 < ROWS) {
+          const b = grid[r + 1][c];
+          if (b) {
+            swapTypes(a, b);
+            const ok = createsAnyMatch();
+            swapTypes(a, b);
+            if (ok) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // ---- 消除流程 ----
+  function clearLine(seg, extra) {
+    if (seg.orientation === "h") {
+      for (let c = 0; c < COLS; c++) { const p = grid[seg.index][c]; if (p) extra.add(p.id); }
+    } else {
+      for (let r = 0; r < ROWS; r++) { const p = grid[r][seg.index]; if (p) extra.add(p.id); }
+    }
+  }
+
+  function clearColor(type, extra) {
+    for (const p of pieces.values()) {
+      if (p.type === type) { extra.add(p.id); p.el.classList.add("flash"); }
+    }
+  }
+
+  function resolve() {
+    const res = findMatches();
+    if (res.matched.size === 0) {
+      state = "idle";
+      combo = 0;
+      if (!hasAnyMove()) {
+        showToast("没有可消除的组合，重新洗牌");
+        shuffle();
+      }
+      return;
+    }
+
+    combo++;
+    const extra = new Set();
+    let hasSpecial = false;
+    for (const seg of res.segments) {
+      if (seg.len >= 5) { hasSpecial = true; clearColor(seg.type, extra); }
+      else if (seg.len === 4) { hasSpecial = true; clearLine(seg, extra); }
+    }
+    const toRemove = new Set(res.matched);
+    for (const id of extra) toRemove.add(id);
+
+    addScore(toRemove.size * 10 * combo);
+    if (hasSpecial) playSpecial();
+    else playClear(toRemove.size);
+    if (combo > 1) showCombo(`连击 x${combo}`);
+
+    for (const id of toRemove) {
+      const p = pieces.get(id);
+      if (p) popPiece(p);
+    }
+
+    setTimeout(() => {
+      for (const id of toRemove) {
+        const p = pieces.get(id);
+        if (!p) continue;
+        grid[p.row][p.col] = null;
+        p.el.remove();
+        pieces.delete(id);
+      }
+      applyGravityAndRefill(() => {
+        setTimeout(resolve, 260);
+      });
+    }, 200);
+  }
+
+  function applyGravityAndRefill(cb) {
+    // 下落
+    for (let c = 0; c < COLS; c++) {
+      const colPieces = [];
+      for (let r = ROWS - 1; r >= 0; r--) if (grid[r][c]) colPieces.push(grid[r][c]);
+      for (let r = 0; r < ROWS; r++) grid[r][c] = null;
+      let r = ROWS - 1;
+      for (const p of colPieces) { p.row = r; p.col = c; grid[r][c] = p; position(p, true); r--; }
+    }
+    // 补充新方块
+    for (let c = 0; c < COLS; c++) {
+      let gaps = 0;
+      for (let r = 0; r < ROWS; r++) if (!grid[r][c]) gaps++;
+      for (let r = 0; r < ROWS; r++) {
+        if (!grid[r][c]) {
+          const spawnRow = r - gaps;
+          const p = createPiece(randType(), spawnRow, c);
+          p.el.style.transition = "none";
+          p.el.style.transform = `translate(${c * 100}%, ${spawnRow * 100}%)`;
+          p.el.style.opacity = "0";
+          board.appendChild(p.el);
+          void p.el.offsetWidth;
+          p.row = r; p.col = c;
+          grid[r][c] = p;
+          p.el.style.opacity = "1";
+          position(p, true);
+        }
+      }
+    }
+    setTimeout(cb, 240);
+  }
+
+  // ---- 分数 / UI ----
+  function addScore(n) {
+    score += n;
+    scoreEl.textContent = score;
+    if (score > high) {
+      high = score;
+      highEl.textContent = high;
+      try { localStorage.setItem("match3-high", String(high)); } catch (e) {}
+    }
+  }
+
+  function showCombo(text) {
+    comboEl.textContent = text;
+    comboEl.classList.remove("show");
+    void comboEl.offsetWidth;
+    comboEl.classList.add("show");
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => comboEl.classList.remove("show"), 700);
+  }
+
+  function showToast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1600);
+  }
+
+  // ---- 交换与选择 ----
+  function select(p) {
+    if (sel === p) return;
+    if (sel) sel.el.classList.remove("selected");
+    sel = p;
+    p.el.classList.add("selected");
+  }
+
+  function clearSel() {
+    if (sel) sel.el.classList.remove("selected");
+    sel = null;
+  }
+
+  function isAdjacent(a, b) {
+    return Math.abs(a.row - b.row) + Math.abs(a.col - b.col) === 1;
+  }
+
+  function swapCells(a, b, animate) {
+    const ar = a.row, ac = a.col, br = b.row, bc = b.col;
+    grid[ar][ac] = b; grid[br][bc] = a;
+    a.row = br; a.col = bc; b.row = ar; b.col = ac;
+    position(a, animate);
+    position(b, animate);
+  }
+
+  function doSwap(a, b) {
+    if (state !== "idle") return;
+    state = "busy";
+    clearSel();
+    swapCells(a, b, true);
+    playSwap();
+
+    setTimeout(() => {
+      const res = findMatches();
+      if (res.matched.size === 0) {
+        swapCells(a, b, true); // 无效交换，换回来
+        setTimeout(() => { state = "idle"; }, 210);
+      } else {
+        combo = 0;
+        resolve();
+      }
+    }, 210);
+  }
+
+  // ---- 触控 / 鼠标 ----
+  function pieceAt(clientX, clientY) {
+    const rect = board.getBoundingClientRect();
+    const x = clientX - rect.left, y = clientY - rect.top;
+    const c = Math.floor(x / (rect.width / COLS));
+    const r = Math.floor(y / (rect.height / ROWS));
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+    return grid[r][c];
+  }
+
+  board.addEventListener("pointerdown", (e) => {
+    ensureAudio(); // 首次触碰时解锁音频
+    if (state !== "idle") return;
+    const p = pieceAt(e.clientX, e.clientY);
+    if (!p) return;
+    e.preventDefault();
+    dragStart = { x: e.clientX, y: e.clientY, piece: p };
+    dragging = false;
+    select(p);
+  });
+
+  board.addEventListener("pointermove", (e) => {
+    if (!dragStart || state !== "idle") return;
+    const dx = e.clientX - dragStart.x;
+    const dy = e.clientY - dragStart.y;
+    const cell = board.getBoundingClientRect().width / COLS;
+    if (Math.hypot(dx, dy) < Math.max(12, cell * 0.4)) return;
+
+    let dr = 0, dc = 0;
+    if (Math.abs(dx) > Math.abs(dy)) dc = dx > 0 ? 1 : -1;
+    else dr = dy > 0 ? 1 : -1;
+
+    const a = dragStart.piece;
+    const b = grid[a.row + dr] ? grid[a.row + dr][a.col + dc] : null;
+    dragStart = null;
+    dragging = true;
+    if (b) doSwap(a, b);
+  });
+
+  board.addEventListener("pointerup", (e) => {
+    if (!dragStart) return;
+    const p = pieceAt(e.clientX, e.clientY);
+    dragStart = null;
+    if (dragging) { dragging = false; return; }
+    if (p && p !== sel) {
+      if (isAdjacent(sel, p)) doSwap(sel, p);
+      else select(p);
+    }
+  });
+
+  board.addEventListener("pointercancel", () => { dragStart = null; dragging = false; });
+
+  // 阻止长按弹出系统菜单
+  board.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // ---- 按钮 ----
+  restartBtn.addEventListener("click", () => {
+    score = 0;
+    scoreEl.textContent = "0";
+    combo = 0;
+    clearSel();
+    state = "idle";
+    initBoard();
+  });
+
+  shuffleBtn.addEventListener("click", () => {
+    if (state !== "idle") return;
+    clearSel();
+    shuffle();
+    showToast("已重新洗牌");
+  });
+
+  window.addEventListener("resize", updateCellSize);
+
+  // ---- 启动 ----
+  initBoard();
+  updateCellSize();
+})();
+</script>
+</body>
+</html>
