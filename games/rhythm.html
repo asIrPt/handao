@@ -191,9 +191,7 @@ function pickOnsets(flux, sensitivity, minGapFrames) {
 }
 
 // ──────────────────── 第 3 步：量这个拍点的音高 ────────────────────
-// 原来用谐波积谱（HPS），结果 71% 的相邻差都是整整一个八度——
-// 说明它经常把 2 倍频当成基频。换成 YIN：在时域上找"波形自己跟自己对得最齐"的周期，
-// 再把这个周期变成频率。八度错误少得多。
+// 音高用 YIN：在时域上找"波形自己跟自己对得最齐"的周期，再换算成频率。
 
 // 先降到 ~12kHz，低频信息够用，计算量少四倍
 function decimate(signal, factor) {
@@ -386,14 +384,12 @@ async function analyze() {
 
   // 八度折叠：只有差接近 12 的整数倍（±1.5 半音内）才当成检测错误。
   // 不能一律对 12 取余——那样 7 半音会被折成 -5，方向直接反了。
-  let octaveFixes = 0
   const seq = []
   for (let i = 1; i < kept.length; i++) {
     const rawDelta = kept[i].midi - kept[i - 1].midi
     const multiple = Math.round(rawDelta / 12)
     const isOctave = !useCentroid && multiple !== 0 && Math.abs(rawDelta - multiple * 12) <= 1.5
     const folded = isOctave ? rawDelta - multiple * 12 : rawDelta
-    if (isOctave) octaveFixes++
     seq.push({
       at: kept[i].time,
       dir: Math.abs(folded) < 0.35 ? 'same' : folded > 0 ? 'up' : 'down',
@@ -418,7 +414,7 @@ async function analyze() {
   const secs = pcm.length / sampleRate
   log.textContent =
     `难度「${level.name}」：门槛 ${level.sens}、间隔 ${level.gap}ms、跳进 ≥${minSemi} 半音\n` +
-    `拍点 ${beats.length} 个，去重后 ${kept.length} 个，八度折叠修正 ${octaveFixes} 个\n` +
+    `拍点 ${beats.length} 个，去重后 ${kept.length} 个\n` +
     `可判 ${jumpable.length} 个（平均 ${(jumpable.length / secs).toFixed(2)} 个/秒），时长 ${secs.toFixed(0)}s\n` +
     `跳进分布  ${hist}`
 
@@ -814,6 +810,7 @@ for (const [id, dir] of [['padUp', 'up'], ['padDown', 'down']]) {
   }
 }
 </script>
+
 
 
 
