@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>2048 · 自动解题</title>
+<style>
+  :root {
+    --bg: #faf8ef;
+    --board-bg: #bbada0;
+    --cell-bg: #cdc1b4;
+    --text: #776e65;
+    --text-light: #f9f6f2;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  html, body { overscroll-behavior-y: none; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100svh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    color: var(--text);
+    padding: 16px;
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    padding-left: max(16px, env(safe-area-inset-left));
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .game { width: 100%; max-width: 480px; touch-action: none; }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .title { font-size: 46px; font-weight: 900; line-height: 1; letter-spacing: -1px; }
+  .title small { font-size: 16px; font-weight: 700; color: #a39480; letter-spacing: 0; }
+
+  .scores { display: flex; gap: 8px; }
+  .score-box {
+    background: var(--board-bg);
+    color: var(--text-light);
+    border-radius: 6px;
+    padding: 5px 12px;
+    text-align: center;
+    min-width: 62px;
+  }
+  .score-box .label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85; }
+  .score-box .value { font-size: 20px; font-weight: 700; }
+
+  /* 控制面板 */
+  .controls {
+    background: #eee4da;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .controls button {
+    background: #8f7a66;
+    color: var(--text-light);
+    border: none;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.05s;
+  }
+  .controls button:hover { background: #9f8b77; }
+  .controls button:active { transform: scale(0.96); }
+  .controls button.primary { background: #776e65; }
+  .controls button:disabled { opacity: 0.5; cursor: default; }
+
+  .controls .group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .controls select {
+    font-size: 13px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid #bbada0;
+    background: #fff;
+    color: var(--text);
+    font-weight: 700;
+  }
+  .controls input[type="range"] { width: 90px; accent-color: #8f7a66; }
+
+  .stats {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 12px;
+    color: #8a7b6b;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats b { color: var(--text); }
+
+  .board {
+    position: relative;
+    background: var(--board-bg);
+    border-radius: 8px;
+    padding: 12px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(4, 1fr);
+    gap: 12px;
+    aspect-ratio: 1;
+  }
+  .cell { background: var(--cell-bg); border-radius: 6px; }
+
+  .tile {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    border-radius: 6px;
+    scale: 1;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+    will-change: transform;
+  }
+  .tile-new { animation: tile-appear 0.18s ease; }
+  .tile-merged { animation: tile-pop 0.2s ease; }
+
+  @keyframes tile-appear { from { scale: 0; } to { scale: 1; } }
+  @keyframes tile-pop { 0% { scale: 1; } 50% { scale: 1.22; } 100% { scale: 1; } }
+
+  .overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(238, 228, 218, 0.73);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    gap: 18px;
+    text-align: center;
+    padding: 20px;
+    z-index: 10;
+    animation: fade-in 0.3s ease;
+  }
+  .overlay.hidden { display: none; }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+  .overlay .message { font-size: 38px; font-weight: 900; color: #776e65; }
+  .overlay-buttons { display: flex; gap: 10px; }
+  .overlay button {
+    background: #8f7a66;
+    color: var(--text-light);
+    border: none;
+    border-radius: 6px;
+    padding: 12px 22px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .overlay button:hover { background: #9f8b77; }
+
+  @media (max-width: 480px) {
+    .title { font-size: 36px; }
+    .overlay .message { font-size: 30px; }
+    .controls button { padding: 7px 10px; font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+  <div class="game">
+    <div class="header">
+      <div class="title">2048 <small>自动解题</small></div>
+      <div class="scores">
+        <div class="score-box">
+          <div class="label">分数</div>
+          <div class="value" id="score">0</div>
+        </div>
+        <div class="score-box">
+          <div class="label">最大块</div>
+          <div class="value" id="maxTile">0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="primary" id="toggleAuto">开始</button>
+      <button id="stepOnce">单步</button>
+      <button id="newGame">新游戏</button>
+      <div class="group">
+        深度
+        <select id="depthSelect">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3" selected>3</option>
+          <option value="4">4</option>
+        </select>
+      </div>
+      <div class="group">
+        速度
+        <input type="range" id="speed" min="100" max="1000" step="20" value="180">
+      </div>
+      <div class="stats">
+        <span>步数 <b id="statMoves">0</b></span>
+        <span>方向 <b id="statDir">—</b></span>
+        <span>搜索 <b id="statMs">0.0</b> ms</span>
+      </div>
+    </div>
+
+    <div class="board" id="board">
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+
+      <div class="overlay hidden" id="overlay">
+        <div class="message" id="overlayMessage">游戏结束</div>
+        <div class="overlay-buttons">
+          <button id="continue">继续</button>
+          <button id="again">再来一局</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  // ============ 游戏引擎（平滑动画） ============
+  const SIZE = 4, GAP = 12, PADDING = 12;
+
+  let grid = [];            // 4×4，存 tile id 或 null
+  let tiles = new Map();    // id -> { id, value, row, col, el }
+  let nextId = 1;
+  let score = 0;
+  let won = false;
+  let over = false;
+
+  const boardEl = document.getElementById('board');
+  const scoreEl = document.getElementById('score');
+  const maxTileEl = document.getElementById('maxTile');
+  const overlay = document.getElementById('overlay');
+  const overlayMessage = document.getElementById('overlayMessage');
+  const continueBtn = document.getElementById('continue');
+  const againBtn = document.getElementById('again');
+
+  const TILE_COLORS = {
+    2:    { bg: '#eee4da', fg: '#776e65' },
+    4:    { bg: '#ede0c8', fg: '#776e65' },
+    8:    { bg: '#f2b179', fg: '#f9f6f2' },
+    16:   { bg: '#f59563', fg: '#f9f6f2' },
+    32:   { bg: '#f67c5f', fg: '#f9f6f2' },
+    64:   { bg: '#f65e3b', fg: '#f9f6f2' },
+    128:  { bg: '#edcf72', fg: '#f9f6f2' },
+    256:  { bg: '#edcc61', fg: '#f9f6f2' },
+    512:  { bg: '#edc850', fg: '#f9f6f2' },
+    1024: { bg: '#edc53f', fg: '#f9f6f2' },
+    2048: { bg: '#edc22e', fg: '#f9f6f2' },
+    4096: { bg: '#3c3a32', fg: '#f9f6f2' },
+  };
+
+  function cellSize() {
+    const inner = boardEl.clientWidth - PADDING * 2;
+    return (inner - GAP * (SIZE - 1)) / SIZE;
+  }
+  function transformFor(r, c) {
+    const size = cellSize();
+    return `translate(${PADDING + c * (size + GAP)}px, ${PADDING + r * (size + GAP)}px)`;
+  }
+  function tileFontSize(v) {
+    if (v < 100) return 44;
+    if (v < 1000) return 38;
+    if (v < 10000) return 30;
+    return 26;
+  }
+  function updateTileVisual(el, v) {
+    const color = TILE_COLORS[v] || { bg: '#3c3a32', fg: '#f9f6f2' };
+    el.style.background = color.bg;
+    el.style.color = color.fg;
+    el.style.fontSize = tileFontSize(v) + 'px';
+    el.textContent = v;
+  }
+  function createTileEl(v) {
+    const el = document.createElement('div');
+    el.className = 'tile';
+    updateTileVisual(el, v);
+    const size = cellSize();
+    el.style.width = size + 'px';
+    el.style.height = size + 'px';
+    return el;
+  }
+  function addRandomTile() {
+    const cells = [];
+    for (let r = 0; r < SIZE; r++)
+      for (let c = 0; c < SIZE; c++)
+        if (grid[r][c] === null) cells.push({ r, c });
+    if (!cells.length) return;
+    const { r, c } = cells[Math.floor(Math.random() * cells.length)];
+    const value = Math.random() < 0.9 ? 2 : 4;
+    const id = nextId++;
+    const tile = { id, value, row: r, col: c, el: createTileEl(value) };
+    tiles.set(id, tile);
+    grid[r][c] = id;
+    tile.el.style.transform = transformFor(r, c);
+    boardEl.appendChild(tile.el);
+    tile.el.classList.add('tile-new');
+    tile.el.addEventListener('animationend', () => tile.el.classList.remove('tile-new'), { once: true });
+  }
+
+  function posFor(dir, i, j) {
+    switch (dir) {
+      case 'left':  return { r: i, c: j };
+      case 'right': return { r: i, c: SIZE - 1 - j };
+      case 'up':    return { r: j, c: i };
+      case 'down':  return { r: SIZE - 1 - j, c: i };
+    }
+  }
+  function mergeLine(ids) {
+    const nonEmpty = ids.filter(id => id !== null);
+    const result = [];
+    let i = 0;
+    while (i < nonEmpty.length) {
+      const a = nonEmpty[i], b = nonEmpty[i + 1];
+      if (b !== undefined && tiles.get(a).value === tiles.get(b).value) {
+        result.push({ id: b, absorbedId: a });
+        i += 2;
+      } else {
+        result.push({ id: a, absorbedId: null });
+        i += 1;
+      }
+    }
+    while (result.length < SIZE) result.push(null);
+    return result;
+  }
+
+  function move(direction) {
+    if (over) return false;
+    const movedTiles = [], merged = [], absorbed = [];
+    let gained = 0, moved = false;
+
+    for (let i = 0; i < SIZE; i++) {
+      const ids = [];
+      for (let j = 0; j < SIZE; j++) {
+        const { r, c } = posFor(direction, i, j);
+        ids.push(grid[r][c]);
+      }
+      const result = mergeLine(ids);
+      for (let j = 0; j < SIZE; j++) {
+        const { r, c } = posFor(direction, i, j);
+        const slot = result[j];
+        if (slot === null) { grid[r][c] = null; continue; }
+        grid[r][c] = slot.id;
+        const tile = tiles.get(slot.id);
+
+        if (slot.absorbedId !== null) {
+          const a = tiles.get(slot.absorbedId);
+          tile.value *= 2;
+          gained += tile.value;
+          updateTileVisual(tile.el, tile.value);
+          a.row = r; a.col = c;
+          a.el.style.transform = transformFor(r, c);
+          a.el.style.opacity = '0';
+          absorbed.push(a);
+          merged.push(tile);
+          moved = true;
+        }
+        if (tile.row !== r || tile.col !== c) {
+          tile.row = r; tile.col = c;
+          movedTiles.push(tile);
+          moved = true;
+        }
+      }
+    }
+
+    if (!moved) return false;
+
+    movedTiles.forEach(t => { t.el.style.transform = transformFor(t.row, t.col); });
+
+    score += gained;
+    scoreEl.textContent = score;
+
+    setTimeout(() => {
+      absorbed.forEach(t => { t.el.remove(); tiles.delete(t.id); });
+      merged.forEach(t => {
+        t.el.classList.add('tile-merged');
+        t.el.addEventListener('animationend', () => t.el.classList.remove('tile-merged'), { once: true });
+      });
+    }, 130);
+
+    addRandomTile();
+    updateMaxTile();
+
+    if (!won && hasTile(2048)) {
+      won = true;
+      if (!autoRunning) showOverlay('你赢了！', false);
+    } else if (!canMove()) {
+      over = true;
+      showOverlay('游戏结束', true);
+    }
+    return true;
+  }
+
+  function hasTile(value) {
+    for (const t of tiles.values()) if (t.value === value) return true;
+    return false;
+  }
+  function canMove() {
+    for (let r = 0; r < SIZE; r++)
+      for (let c = 0; c < SIZE; c++)
+        if (grid[r][c] === null) return true;
+    for (let r = 0; r < SIZE; r++)
+      for (let c = 0; c < SIZE; c++) {
+        const v = tiles.get(grid[r][c]).value;
+        if (r + 1 < SIZE && tiles.get(grid[r + 1][c]).value === v) return true;
+        if (c + 1 < SIZE && tiles.get(grid[r][c + 1]).value === v) return true;
+      }
+    return false;
+  }
+  function updateMaxTile() {
+    let m = 0;
+    for (const t of tiles.values()) if (t.value > m) m = t.value;
+    maxTileEl.textContent = m;
+  }
+  function showOverlay(message, isGameOver) {
+    overlayMessage.textContent = message;
+    overlayMessage.style.color = isGameOver ? '#776e65' : '#edc22e';
+    continueBtn.style.display = isGameOver ? 'none' : 'inline-block';
+    overlay.classList.remove('hidden');
+  }
+  function hideOverlay() { overlay.classList.add('hidden'); }
+
+  function newGame() {
+    tiles.forEach(t => t.el.remove());
+    tiles.clear();
+    grid = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+    nextId = 1;
+    score = 0;
+    won = false;
+    over = false;
+    hideOverlay();
+    addRandomTile();
+    addRandomTile();
+    scoreEl.textContent = 0;
+    updateMaxTile();
+    moveCount = 0;
+    lastDirName = '—';
+    lastSearchMs = 0;
+    updateStats();
+  }
+  function repositionAll() {
+    const size = cellSize();
+    tiles.forEach(t => {
+      t.el.style.width = size + 'px';
+      t.el.style.height = size + 'px';
+      t.el.style.transform = transformFor(t.row, t.col);
+    });
+  }
+
+  // ============ 求解器（expectimax，一维数组） ============
+  const LINES = [
+    [[0,4,8,12],[1,5,9,13],[2,6,10,14],[3,7,11,15]],
+    [[3,2,1,0],[7,6,5,4],[11,10,9,8],[15,14,13,12]],
+    [[12,8,4,0],[13,9,5,1],[14,10,6,2],[15,11,7,3]],
+    [[0,1,2,3],[4,5,6,7],[8,9,10,11],[12,13,14,15]],
+  ];
+
+  function applyMove(g, dir) {
+    const ng = g.slice();
+    let gained = 0, changed = false;
+    for (const line of LINES[dir]) {
+      const ts = [];
+      for (const idx of line) if (g[idx]) ts.push(g[idx]);
+      const merged = [0, 0, 0, 0];
+      let mi = 0;
+      for (let i = 0; i < ts.length; i++) {
+        if (i + 1 < ts.length && ts[i] === ts[i + 1]) {
+          merged[mi++] = ts[i] * 2;
+          gained += ts[i] * 2;
+          i++;
+        } else merged[mi++] = ts[i];
+      }
+      for (let j = 0; j < 4; j++) {
+        if (ng[line[j]] !== merged[j]) { changed = true; ng[line[j]] = merged[j]; }
+      }
+    }
+    return { grid: ng, changed, gained };
+  }
+
+  function emptyCells(g) {
+    const out = [];
+    for (let i = 0; i < 16; i++) if (!g[i]) out.push(i);
+    return out;
+  }
+  function lg(v) { return v === 0 ? 0 : Math.log2(v); }
+  function smoothness(g) {
+    let s = 0;
+    for (let i = 0; i < 16; i++) {
+      if (!g[i]) continue;
+      const v = lg(g[i]);
+      if (i % 4 !== 3 && g[i + 1]) s += Math.abs(v - lg(g[i + 1]));
+      if (i < 12 && g[i + 4]) s += Math.abs(v - lg(g[i + 4]));
+    }
+    return s;
+  }
+  function monotonicity(g) {
+    const t = [0, 0, 0, 0];
+    for (let r = 0; r < 4; r++)
+      for (let c = 1; c < 4; c++) {
+        const a = g[r * 4 + c], b = g[r * 4 + c - 1];
+        if (!a || !b) continue;
+        const d = lg(a) - lg(b);
+        if (d > 0) t[0] += d; else t[1] += -d;
+      }
+    for (let c = 0; c < 4; c++)
+      for (let r = 1; r < 4; r++) {
+        const a = g[r * 4 + c], b = g[(r - 1) * 4 + c];
+        if (!a || !b) continue;
+        const d = lg(a) - lg(b);
+        if (d > 0) t[2] += d; else t[3] += -d;
+      }
+    return Math.min(t[0], t[1]) + Math.min(t[2], t[3]);
+  }
+  function maxLog(g) {
+    let m = 0;
+    for (let i = 0; i < 16; i++) if (g[i] > m) m = g[i];
+    return lg(m);
+  }
+  function evaluate(g) {
+    let empty = 0;
+    for (let i = 0; i < 16; i++) if (!g[i]) empty++;
+    return -smoothness(g) * 0.1
+           - monotonicity(g) * 1.0
+           + Math.log(empty + 1) * 2.7
+           + maxLog(g) * 1.0;
+  }
+
+  const DEAD = -1e9;
+  function isDead(g) {
+    for (let dir = 0; dir < 4; dir++)
+      if (applyMove(g, dir).changed) return false;
+    return true;
+  }
+  function sample(arr, n) {
+    const a = arr.slice();
+    for (let i = 0; i < n; i++) {
+      const j = i + Math.floor(Math.random() * (a.length - i));
+      const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a.length <= n ? a : a.slice(0, n);
+  }
+  const SAMPLE_N = 8;
+
+  function bestMove(g, depth) {
+    let bestScore = -Infinity, bestDir = -1;
+    for (let dir = 0; dir < 4; dir++) {
+      const res = applyMove(g, dir);
+      if (!res.changed) continue;
+      const v = expectSpawn(res.grid, depth - 1);
+      if (v > bestScore) { bestScore = v; bestDir = dir; }
+    }
+    return { dir: bestDir, score: bestScore };
+  }
+  function expectSpawn(g, depth) {
+    if (depth <= 0) return evaluate(g);
+    let empties = emptyCells(g);
+    if (empties.length === 0) return isDead(g) ? DEAD : evaluate(g);
+    if (empties.length > SAMPLE_N) empties = sample(empties, SAMPLE_N);
+    let sum = 0;
+    for (const idx of empties) {
+      g[idx] = 2; sum += 0.9 * expectMove(g, depth);
+      g[idx] = 4; sum += 0.1 * expectMove(g, depth);
+      g[idx] = 0;
+    }
+    return sum / empties.length;
+  }
+  function expectMove(g, depth) {
+    let best = -Infinity;
+    for (let dir = 0; dir < 4; dir++) {
+      const res = applyMove(g, dir);
+      if (res.changed) {
+        const v = expectSpawn(res.grid, depth - 1);
+        if (v > best) best = v;
+      }
+    }
+    return best === -Infinity ? DEAD : best;
+  }
+
+  const DIR_NAMES = ['up', 'right', 'down', 'left'];
+  const DIR_CN = { up: '上', right: '右', down: '下', left: '左' };
+
+  function getValues() {
+    const v = new Array(16).fill(0);
+    for (let r = 0; r < SIZE; r++)
+      for (let c = 0; c < SIZE; c++) {
+        const id = grid[r][c];
+        if (id !== null) v[r * 4 + c] = tiles.get(id).value;
+      }
+    return v;
+  }
+
+  // ============ 自动播放控制 ============
+  let autoRunning = false;
+  let autoTimer = null;
+  let currentDepth = 3;
+  let stepDelay = 180;
+  let moveCount = 0;
+  let lastDirName = '—';
+  let lastSearchMs = 0;
+
+  const toggleBtn = document.getElementById('toggleAuto');
+  const stepBtn = document.getElementById('stepOnce');
+  const statMoves = document.getElementById('statMoves');
+  const statDir = document.getElementById('statDir');
+  const statMs = document.getElementById('statMs');
+
+  function updateStats() {
+    statMoves.textContent = moveCount;
+    statDir.textContent = lastDirName;
+    statMs.textContent = lastSearchMs.toFixed(1);
+  }
+
+  function autoStep() {
+    if (!autoRunning) return;
+    if (over) { stopAuto(); return; }
+
+    const values = getValues();
+    const t0 = performance.now();
+    const { dir } = bestMove(values, currentDepth);
+    lastSearchMs = performance.now() - t0;
+
+    if (dir < 0) { stopAuto(); return; }
+
+    const name = DIR_NAMES[dir];
+    if (move(name)) {
+      moveCount++;
+      lastDirName = DIR_CN[name];
+      updateStats();
+    }
+    if (over) { stopAuto(); return; }
+    autoTimer = setTimeout(autoStep, stepDelay);
+  }
+
+  function startAuto() {
+    if (autoRunning) return;
+    if (over) newGame();
+    autoRunning = true;
+    toggleBtn.textContent = '暂停';
+    stepBtn.disabled = true;
+    autoTimer = setTimeout(autoStep, 0);
+  }
+  function stopAuto() {
+    autoRunning = false;
+    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    toggleBtn.textContent = '开始';
+    stepBtn.disabled = false;
+  }
+  function toggleAuto() { autoRunning ? stopAuto() : startAuto(); }
+  function stepOnce() {
+    if (over) { newGame(); return; }
+    if (autoRunning) return;
+    const values = getValues();
+    const t0 = performance.now();
+    const { dir } = bestMove(values, currentDepth);
+    lastSearchMs = performance.now() - t0;
+    if (dir < 0) return;
+    if (move(DIR_NAMES[dir])) {
+      moveCount++;
+      lastDirName = DIR_CN[DIR_NAMES[dir]];
+      updateStats();
+    }
+  }
+
+  // ============ 输入绑定 ============
+  window.addEventListener('keydown', (e) => {
+    const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+    const dir = map[e.key];
+    if (dir) {
+      e.preventDefault();
+      if (autoRunning) stopAuto();
+      if (move(dir)) { moveCount++; lastDirName = DIR_CN[dir]; lastSearchMs = 0; updateStats(); }
+    }
+  });
+
+  let touchStartX = 0, touchStartY = 0;
+  document.addEventListener('touchmove', (e) => {
+    if (e.target.closest && e.target.closest('.game')) e.preventDefault();
+  }, { passive: false });
+  window.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    touchStartX = t.clientX; touchStartY = t.clientY;
+  }, { passive: true });
+  window.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStartX, dy = t.clientY - touchStartY;
+    if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
+    if (autoRunning) stopAuto();
+    const dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+    if (move(dir)) { moveCount++; lastDirName = DIR_CN[dir]; lastSearchMs = 0; updateStats(); }
+  });
+
+  toggleBtn.addEventListener('click', toggleAuto);
+  stepBtn.addEventListener('click', stepOnce);
+  document.getElementById('newGame').addEventListener('click', () => { stopAuto(); newGame(); });
+  againBtn.addEventListener('click', () => { stopAuto(); newGame(); });
+  continueBtn.addEventListener('click', hideOverlay);
+  document.getElementById('depthSelect').addEventListener('change', (e) => {
+    currentDepth = parseInt(e.target.value, 10);
+  });
+  document.getElementById('speed').addEventListener('input', (e) => {
+    stepDelay = parseInt(e.target.value, 10);
+  });
+
+  window.addEventListener('resize', repositionAll);
+
+  newGame();
+})();
+</script>
+</body>
+</html>
