@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -8,7 +8,7 @@
 <style>
   :root {
     --bg: #f6f6f3;
-    --card: #ffffff;
+    --card: rgba(255,255,255,.82);
     --line: #e2e2dc;
     --text: #1b1b19;
     --dim: #6d6d66;
@@ -17,7 +17,7 @@
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0f1117;
-      --card: #171a23;
+      --card: rgba(23,26,35,.76);
       --line: #262b39;
       --text: #e6e9f2;
       --dim: #8b93a7;
@@ -25,6 +25,21 @@
     }
   }
 
+  /* 背景图：固定在底下，上面盖一层随主题变化的蒙版，保证字读得清 */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: -2;
+    background: url(img/bg.jpg) center / cover no-repeat;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: -1;
+    background: rgba(246,246,243,.88);
+    transition: background .2s;
+  }
+  @media (prefers-color-scheme: dark) {
+    body::after { background: rgba(15,17,23,.82); }
+  }
   * { box-sizing: border-box; }
   body {
     margin: 0;
@@ -53,7 +68,7 @@
   }
   a.card {
     display: block; background: var(--card); border: 1px solid var(--line);
-    border-radius: 12px; padding: 20px 20px 18px; text-decoration: none;
+    border-radius: 12px; padding: 20px 20px 18px; backdrop-filter: blur(6px); text-decoration: none;
     color: inherit;
     transition: border-color .15s, transform .15s, box-shadow .15s;
   }
@@ -124,3 +139,4 @@
 </div>
 </body>
 </html>
+
