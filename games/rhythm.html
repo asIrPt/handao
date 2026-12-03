@@ -1,0 +1,833 @@
+﻿<!DOCTYPE html>
+<meta charset="utf-8">
+<title>节拍·音高·上下序列</title>
+<style>
+  body { background:#12141c; color:#dde3f0; font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif; margin:0; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .hint { color:#8b93a7; margin-bottom:16px; }
+  #drop { border:2px dashed #3a4360; border-radius:12px; padding:28px; text-align:center; color:#8b93a7; cursor:pointer; }
+  #drop.over { border-color:#5ad1e6; color:#5ad1e6; }
+  canvas { width:100%; background:#0b0d14; border-radius:8px; margin-top:14px; }
+  .row { display:flex; gap:16px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  button { background:#2a3a6b; color:#dde3f0; border:0; border-radius:8px; padding:11px 20px; font-size:15px; cursor:pointer; }
+  @media (pointer: coarse), (max-width: 720px) {
+    button { padding:16px 26px; font-size:17px; }
+  }
+  button:disabled { opacity:.4; cursor:default; }
+  #seq { font:16px/1.9 ui-monospace,Consolas,monospace; color:#8fe3a0; word-break:break-all; margin-top:10px; }
+  #pads { display:none; position:fixed; left:0; right:0; bottom:0; height:26vh; gap:8px; padding:8px; background:#0b0d14cc; backdrop-filter:blur(4px); }
+  #pads.on { display:flex; }
+  #pads button { flex:1; font-size:52px; line-height:1; border-radius:14px; background:#22305c; color:#dde3f0; touch-action:manipulation; user-select:none; }
+  #pads button.press { background:#3a55a0; }
+  #pads button { -webkit-tap-highlight-color: transparent; outline:none; }
+  /* 手机竖屏：上下分布，↑ 在上 */
+  @media (pointer: coarse), (max-width: 720px) {
+    #pads { flex-direction: column-reverse; height: 34vh; }
+  }
+  #staff { width:100%; height:260px; margin-top:14px; background:#080a10; border-radius:10px; touch-action:manipulation; }
+  #log { color:#8b93a7; font-family:ui-monospace,Consolas,monospace; white-space:pre-wrap; margin-top:10px; }
+</style>
+
+<h1>节拍 · 音高 · 上下序列</h1>
+<div class="hint">拖一个音频或视频进来（mp3 / wav / mp4 / m4a 都行）。红色竖线是检出的拍点，下面是对应的「比上一个高还是低」。</div>
+
+<div id="drop">把音频拖到这里，或者点一下选文件</div>
+<input id="file" type="file" accept="audio/*,video/*" hidden>
+
+<div class="row">
+  <label>判据
+    <select id="mode">
+      <option value="pitch">音高（单旋律）</option>
+      <option value="centroid">音区重心（多旋律）</option>
+    </select>
+  </label>
+  <label title="越大：拍点越少、跳进越大，越简单">难度
+    <input id="level" type="range" min="1" max="5" step="1" value="3">
+    <span id="levelName">普通</span>
+  </label>
+  <button id="go" disabled>分析</button>
+  <button id="play" disabled>试听</button>
+  <button id="game" disabled>试玩 ↑/↓</button>
+</div>
+
+<div id="hud"></div>
+<canvas id="staff" height="260" style="display:none"></canvas>
+</div>
+
+<div id="pads">
+  <button id="padDown">↓</button>
+  <button id="padUp">↑</button>
+</div>
+
+<canvas id="wave" height="160"></canvas>
+<div id="seq"></div>
+<div id="log"></div>
+
+<script>
+// ───────────────────────── 工具：FFT ─────────────────────────
+// 迭代式 radix-2，原地算，长度必须是 2 的幂。
+function fft(re, im) {
+  const n = re.length
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1
+    for (; j & bit; bit >>= 1) j ^= bit
+    j ^= bit
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]]
+      [im[i], im[j]] = [im[j], im[i]]
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len
+    const wr = Math.cos(ang)
+    const wi = Math.sin(ang)
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k
+        const b = a + len / 2
+        const vr = re[b] * cr - im[b] * ci
+        const vi = re[b] * ci + im[b] * cr
+        re[b] = re[a] - vr
+        im[b] = im[a] - vi
+        re[a] += vr
+        im[a] += vi
+        const ncr = cr * wr - ci * wi
+        ci = cr * wi + ci * wr
+        cr = ncr
+      }
+    }
+  }
+}
+
+function hannWindow(n) {
+  const w = new Float32Array(n)
+  for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1))
+  return w
+}
+
+// 4096 点窗：低频才分得开半音。44.1k 下频率分辨率 10.8Hz，A4 附近半音约 26Hz，够用。
+const FRAME = 4096
+const HOP = 512
+const WINDOW = hannWindow(FRAME)
+
+function magnitudeAt(pcm, start) {
+  const re = new Float32Array(FRAME)
+  const im = new Float32Array(FRAME)
+  for (let i = 0; i < FRAME; i++) {
+    const idx = start + i
+    re[i] = (idx >= 0 && idx < pcm.length ? pcm[idx] : 0) * WINDOW[i]
+  }
+  fft(re, im)
+  const half = FRAME / 2
+  const mag = new Float32Array(half)
+  for (let i = 0; i < half; i++) mag[i] = Math.hypot(re[i], im[i])
+  return mag
+}
+
+// ───────────────────── 第 1 步：解码成单声道 ─────────────────────
+let audioCtx = null
+let pcm = null
+let audioBuffer = null
+let sampleRate = 44100
+let fileName = ''
+
+async function decode(arrayBuffer) {
+  audioCtx ??= new (window.AudioContext || window.webkitAudioContext)()
+  const buf = await audioCtx.decodeAudioData(arrayBuffer)
+  audioBuffer = buf
+  sampleRate = buf.sampleRate
+  const ch = buf.numberOfChannels
+  const n = Math.min(buf.length, sampleRate * 180)   // 最多分析 3 分钟，够测试了
+  const out = new Float32Array(n)
+  for (let c = 0; c < ch; c++) {
+    const d = buf.getChannelData(c)
+    for (let i = 0; i < n; i++) out[i] += d[i] / ch
+  }
+  return out
+}
+
+// ─────────────────── 第 2 步：找拍点（谱通量） ───────────────────
+// 每帧算频谱，跟前一帧比：只在"变亮"的方向累加。突然变响的地方通量就高。
+function spectralFlux(signal) {
+  const frames = Math.floor((signal.length - FRAME) / HOP)
+  const flux = new Float32Array(Math.max(0, frames))
+  let prev = null
+  for (let f = 0; f < frames; f++) {
+    const mag = magnitudeAt(signal, f * HOP)
+    if (prev) {
+      let sum = 0
+      for (let i = 1; i < mag.length; i++) {
+        const d = mag[i] - prev[i]
+        if (d > 0) sum += d
+      }
+      flux[f] = sum
+    }
+    prev = mag
+  }
+  return flux
+}
+
+// 返回每个拍点的 (v-mean)/std，也就是"比周围突出多少倍"。
+// 这个分数和灵敏度无关，所以能一次算出来，之后换难度只按分数筛。
+function pickOnsets(flux, sensitivity, minGapFrames) {
+  const onsets = []
+  const W = 20
+  for (let i = 1; i < flux.length - 1; i++) {
+    const v = flux[i]
+    if (v <= flux[i - 1] || v < flux[i + 1]) continue          // 只留局部极大
+    let sum = 0, sum2 = 0, count = 0
+    for (let j = Math.max(0, i - W); j < Math.min(flux.length, i + W); j++) {
+      sum += flux[j]; sum2 += flux[j] * flux[j]; count++
+    }
+    const mean = sum / count
+    const std = Math.sqrt(Math.max(0, sum2 / count - mean * mean))
+    const score = std > 0 ? (v - mean) / std : 0
+    if (score < sensitivity) continue
+    if (onsets.length && i - onsets[onsets.length - 1].frame < minGapFrames) continue
+    onsets.push({ frame: i, score })
+  }
+  return onsets
+}
+
+// ──────────────────── 第 3 步：量这个拍点的音高 ────────────────────
+// 原来用谐波积谱（HPS），结果 71% 的相邻差都是整整一个八度——
+// 说明它经常把 2 倍频当成基频。换成 YIN：在时域上找"波形自己跟自己对得最齐"的周期，
+// 再把这个周期变成频率。八度错误少得多。
+
+// 先降到 ~12kHz，低频信息够用，计算量少四倍
+function decimate(signal, factor) {
+  const out = new Float32Array(Math.floor(signal.length / factor))
+  for (let i = 0; i < out.length; i++) {
+    let s = 0
+    for (let k = 0; k < factor; k++) s += signal[i * factor + k]
+    out[i] = s / factor
+  }
+  return out
+}
+
+// YIN 的累积均值归一化差分函数（CMND）：
+// d(τ) 是信号和它自己平移 τ 后的差，d'(τ) 再按 τ 归一化，谷就是"跟自己对得最齐"的周期。
+//
+// 这里返回**一串候选**而不是一个答案，因为谷不止一个：
+// τ 和 2τ、3τ 都是谷，后者会把音高报成低八度（实测 440Hz 会被认成 62.9Hz）。
+// 挑哪个交给调用方，用"旋律不会突然跳八度"来定。
+function yinCandidates(x, start, sr, { windowSize = 400, minHz = 150, maxHz = 1200 } = {}) {
+  const maxTau = Math.min(Math.floor(sr / minHz), x.length - start - windowSize - 1)
+  const minTau = Math.max(2, Math.floor(sr / maxHz))
+  if (maxTau <= minTau) return []
+
+  const d = new Float32Array(maxTau + 2)
+  for (let tau = minTau; tau <= maxTau; tau++) {
+    let sum = 0
+    for (let i = 0; i < windowSize; i++) {
+      const diff = x[start + i] - x[start + i + tau]
+      sum += diff * diff
+    }
+    d[tau] = sum
+  }
+
+  const cmnd = new Float32Array(maxTau + 2)
+  cmnd[0] = 1
+  let running = 0
+  for (let tau = 1; tau <= maxTau; tau++) {
+    running += d[tau]
+    cmnd[tau] = running > 0 ? (d[tau] * tau) / running : 1
+  }
+
+  const out = []
+  for (let tau = minTau + 1; tau < maxTau; tau++) {
+    if (!(cmnd[tau] < cmnd[tau - 1] && cmnd[tau] <= cmnd[tau + 1])) continue
+    if (cmnd[tau] > 0.6) continue
+
+    // 抛物线插值，把 τ 精确到亚采样
+    const s0 = cmnd[tau - 1]
+    const s1 = cmnd[tau]
+    const s2 = cmnd[tau + 1]
+    const denom = 2 * (2 * s1 - s2 - s0)
+    const refined = denom !== 0 ? tau + (s2 - s0) / denom : tau
+    const freq = sr / refined
+    if (freq < minHz || freq > maxHz) continue
+    out.push({ freq, score: cmnd[tau] })
+  }
+
+  // 曲线太平、找不到明确的谷时，退一步取区间内最低的那一点。
+  // 宁可多给一个候选，也不要因为"不像标准 YIN"就把整拍丢掉。
+  if (out.length === 0) {
+    let bestTau = -1
+    let bestVal = Infinity
+    for (let tau = minTau + 1; tau < maxTau; tau++) {
+      if (cmnd[tau] < bestVal) {
+        bestVal = cmnd[tau]
+        bestTau = tau
+      }
+    }
+    if (bestTau > 0 && bestVal < 0.7) {
+      const freq = sr / bestTau
+      if (freq >= minHz && freq <= maxHz) out.push({ freq, score: bestVal })
+    }
+  }
+
+  return out
+}
+
+// 频谱重心：把这一瞬间所有频率按能量加权平均。铜管齐鸣、合唱叠进来，重心就往上跑，
+// 低音鼓一砸又掉下来。对交响这种多声部，它比"音高"稳得多，也更能反映情绪走向。
+function centroidAt(signal, start) {
+  const mag = magnitudeAt(signal, start)
+  const binHz = sampleRate / FRAME
+  let num = 0
+  let den = 0
+  for (let i = 1; i < mag.length; i++) {
+    const f = i * binHz
+    if (f < 100 || f > 5000) continue
+    num += f * mag[i]
+    den += mag[i]
+  }
+  return den > 0 ? num / den : null
+}
+
+const freqToMidi = (f) => 69 + 12 * Math.log2(f / 440)
+
+// ───────────────────────── 串起来 ─────────────────────────
+let last = null
+
+// 分析一次就缓存下来：换难度只按分数筛，不重跑频谱和音高
+let cache = { pcm: null, mode: null, onsets: null }
+
+async function analyze() {
+  if (!pcm) return
+
+  // 一档难度同时管三件事：拍点门槛、最短间隔、最小跳进。
+  // 数字越大越简单——拍点更少、间隔更宽、只留大跳。
+  const LEVELS = {
+    1: { name: '轻松', sens: 2.0, gap: 200, jump: 5 },
+    2: { name: '容易', sens: 1.6, gap: 160, jump: 4 },
+    3: { name: '普通', sens: 1.2, gap: 120, jump: 3 },
+    4: { name: '偏难', sens: 0.9, gap: 90, jump: 2 },
+    5: { name: '困难', sens: 0.6, gap: 60, jump: 1 },
+  }
+  const level = LEVELS[Number(document.getElementById('level').value)] ?? LEVELS[3]
+  const log = document.getElementById('log')
+  const useCentroid = document.getElementById('mode').value === 'centroid'
+
+  // ── 第一步：算一次原始结果（换了文件或换了判据才重算）──
+  if (cache.pcm !== pcm || cache.mode !== useCentroid) {
+    log.textContent = '算谱通量…'
+    await new Promise((r) => setTimeout(r, 0))
+    const tStart = performance.now()
+
+    const flux = spectralFlux(pcm)
+    // 一次按最松的门槛全检出来，分数留着，之后按难度筛
+    const raw = pickOnsets(flux, 0.5, Math.round((0.04 * sampleRate) / HOP))
+
+    // 降到 ~12kHz 再做音高，快四倍
+    const factor = Math.max(1, Math.round(sampleRate / 12000))
+    const lowRate = sampleRate / factor
+    const low = decimate(pcm, factor)
+
+    let prevFreq = 0
+    const onsets = []
+    for (const o of raw) {
+      // 拍点上量音高，量到的是琴槌砸下去那一下的噪声；
+      // 真正的音高要等 50ms 左右才立起来，窗口往后挪。
+      const full = Math.max(0, o.frame * HOP + Math.round(0.05 * sampleRate))
+      let freq = null
+      if (useCentroid) {
+        freq = centroidAt(pcm, full)
+      } else {
+        // 150–1200Hz：左手低音琶音会跟旋律打架，往下放太多就在两个声部之间跳
+        const cands = yinCandidates(low, Math.floor(full / factor), lowRate, { minHz: 150, maxHz: 1200, windowSize: 512 })
+        if (cands.length) {
+          // 候选里挑跟上一个音最接近的那个——旋律不会无缘无故跳八度
+          let pick = cands[0]
+          if (prevFreq > 0) {
+            let bestCost = Infinity
+            for (const c of cands) {
+              const cost = Math.abs(Math.log2(c.freq / prevFreq)) + c.score * 0.5
+              if (cost < bestCost) {
+                bestCost = cost
+                pick = c
+              }
+            }
+          }
+          freq = pick.freq
+        }
+      }
+      if (!freq) continue
+      prevFreq = freq
+      onsets.push({ frame: o.frame, score: o.score, time: (o.frame * HOP) / sampleRate, freq, midi: freqToMidi(freq) })
+    }
+
+    cache = { pcm, mode: useCentroid, onsets }
+    log.textContent =
+      `谱通量 ${flux.length} 帧，粗检出 ${raw.length} 个，量到音高 ${onsets.length} 个，` +
+      `用时 ${Math.round(performance.now() - tStart)}ms\n换难度不用再等，直接拉滑条。`
+    await new Promise((r) => setTimeout(r, 0))
+  }
+
+  // ── 第二步：按当前难度筛（很快）──
+  const minGapFrames = Math.round((level.gap / 1000) * sampleRate / HOP)
+  const beats = []
+  for (const o of cache.onsets) {
+    if (o.score < level.sens) continue
+    const prev = beats[beats.length - 1]
+    if (prev && o.frame - prev.frame < minGapFrames) continue
+    beats.push({ frame: o.frame, time: o.time, freq: o.freq, midi: o.midi })
+  }
+
+  // 只保留"音高真的变了"的那些拍点：同一个音连着出现几次，对判定来说是一次。
+  const kept = []
+  for (const b of beats) {
+    const prev = kept[kept.length - 1]
+    if (prev && Math.abs(b.midi - prev.midi) < 0.35) continue
+    kept.push(b)
+  }
+
+  // 八度折叠：只有差接近 12 的整数倍（±1.5 半音内）才当成检测错误。
+  // 不能一律对 12 取余——那样 7 半音会被折成 -5，方向直接反了。
+  let octaveFixes = 0
+  const seq = []
+  for (let i = 1; i < kept.length; i++) {
+    const rawDelta = kept[i].midi - kept[i - 1].midi
+    const multiple = Math.round(rawDelta / 12)
+    const isOctave = !useCentroid && multiple !== 0 && Math.abs(rawDelta - multiple * 12) <= 1.5
+    const folded = isOctave ? rawDelta - multiple * 12 : rawDelta
+    if (isOctave) octaveFixes++
+    seq.push({
+      at: kept[i].time,
+      dir: Math.abs(folded) < 0.35 ? 'same' : folded > 0 ? 'up' : 'down',
+      delta: folded,
+      raw: rawDelta,
+    })
+  }
+
+  // 只留跳进够大的：小跳用人耳分不出来，留着等于让人猜
+  const minSemi = level.jump
+  const jumpable = seq.filter((s) => Math.abs(s.delta) >= minSemi)
+
+  // 跳进大小分布
+  const buckets = new Map()
+  for (const s of seq) {
+    const k = Math.min(24, Math.round(Math.abs(s.raw)))
+    buckets.set(k, (buckets.get(k) ?? 0) + 1)
+  }
+  const hist = [...buckets.entries()].sort((a, b) => a[0] - b[0])
+    .map(([k, v]) => `${k}半音:${v}`).join('  ')
+
+  const secs = pcm.length / sampleRate
+  log.textContent =
+    `难度「${level.name}」：门槛 ${level.sens}、间隔 ${level.gap}ms、跳进 ≥${minSemi} 半音\n` +
+    `拍点 ${beats.length} 个，去重后 ${kept.length} 个，八度折叠修正 ${octaveFixes} 个\n` +
+    `可判 ${jumpable.length} 个（平均 ${(jumpable.length / secs).toFixed(2)} 个/秒），时长 ${secs.toFixed(0)}s\n` +
+    `跳进分布  ${hist}`
+
+  last = { beats: kept, seq, jumpable }
+  draw(pcm, kept)
+  document.getElementById('seq').textContent = jumpable
+    .map((s) => (s.delta > 0 ? '↑' : '↓'))
+    .join(' ')
+  document.getElementById('play').disabled = false
+  document.getElementById('game').disabled = false
+  document.getElementById('levelName').textContent = level.name
+  window.__level = last
+}
+
+// ───────────────────────── 画图 ─────────────────────────
+function draw(signal, beats, progress = -1) {
+  const c = document.getElementById('wave')
+  const dpr = window.devicePixelRatio || 1
+  const w = c.clientWidth
+  const h = 160
+  c.width = w * dpr
+  c.height = h * dpr
+  const g = c.getContext('2d')
+  g.scale(dpr, dpr)
+  g.clearRect(0, 0, w, h)
+
+  const per = Math.max(1, Math.floor(signal.length / w))
+  g.strokeStyle = '#2e6bb8'
+  g.beginPath()
+  for (let x = 0; x < w; x++) {
+    let peak = 0
+    for (let i = x * per; i < (x + 1) * per && i < signal.length; i++) {
+      const v = Math.abs(signal[i])
+      if (v > peak) peak = v
+    }
+    const y = h / 2 - peak * (h / 2) * 0.9
+    g.moveTo(x, h / 2 + peak * (h / 2) * 0.9)
+    g.lineTo(x, y)
+  }
+  g.stroke()
+
+  const dur = signal.length / sampleRate
+  g.strokeStyle = '#e0605f'
+  for (const b of beats) {
+    const x = (b.time / dur) * w
+    g.beginPath()
+    g.moveTo(x, 0)
+    g.lineTo(x, h)
+    g.stroke()
+  }
+
+  if (progress >= 0) {
+    g.strokeStyle = '#5ad1e6'
+    g.lineWidth = 2
+    g.beginPath()
+    g.moveTo(progress * w, 0)
+    g.lineTo(progress * w, h)
+    g.stroke()
+    g.lineWidth = 1
+  }
+}
+
+// ───────────────────────── 试听：原音重放 + 播放头 ─────────────────────────
+let playing = null
+
+function play() {
+  if (!audioBuffer) return
+  if (playing) { playing.stop(); return }
+
+  const src = audioCtx.createBufferSource()
+  src.buffer = audioBuffer
+  src.connect(audioCtx.destination)
+
+  const t0 = audioCtx.currentTime + 0.05
+  src.start(t0)
+  const total = pcm.length / sampleRate
+  const btn = document.getElementById('play')
+  btn.textContent = '停止'
+
+  let raf = 0
+  const frame = () => {
+    const p = (audioCtx.currentTime - t0) / total
+    draw(pcm, last ? last.beats : [], Math.max(0, Math.min(1, p)))
+    if (p < 1) raf = requestAnimationFrame(frame)
+  }
+  raf = requestAnimationFrame(frame)
+
+  playing = {
+    stop() {
+      cancelAnimationFrame(raf)
+      try { src.stop() } catch { /* 已经停了 */ }
+      playing = null
+      btn.textContent = '试听'
+      draw(pcm, last ? last.beats : [])
+    },
+  }
+  src.onended = () => { if (playing) playing.stop() }
+}
+
+// ───────────────────── 试玩：读谱，音符走到判定线就按 ─────────────────────
+// 谱面横着走：左边是刚过去的，右边是马上要来的。
+// 音符提前 LEAD 秒进视野，走到判定线时按 ↑ 或 ↓；按错、漏按都只断连击。
+
+const HIT_WINDOW = 0.18     // 判定窗口（秒）；触摸屏留点余量
+const COUNTDOWN = 3         // 点开始后先空几秒，别让人措手不及
+const LEAD = 2.4            // 音符提前多久进视野
+const TRAIL = 0.6           // 判定线左边留多久
+const LINE_X = 0.28         // 判定线在画布里的横向位置
+
+let game = null
+
+/** 把拍点串成谱面：每个音相对上一个的方向，就是玩家要按的那个键 */
+function buildNotes(beats) {
+  const notes = []
+  for (let i = 1; i < beats.length; i++) {
+    const d = beats[i].midi - beats[i - 1].midi
+    if (Math.abs(d) < 0.35) continue
+    notes.push({ time: beats[i].time, midi: beats[i].midi, dir: notes.length === 0 ? 'any' : (d > 0 ? 'up' : 'down') })
+  }
+  return notes
+}
+
+function startGame() {
+  if (!last || !audioBuffer) return
+  if (game) { stopGame(); return }
+
+  const notes = buildNotes(last.beats)
+  if (notes.length < 8) {
+    document.getElementById('hud').textContent = '这首歌能判的音太少（' + notes.length + ' 个），换一首吧'
+    return
+  }
+
+  let lo = Infinity
+  let hi = -Infinity
+  for (const n of notes) {
+    if (n.midi < lo) lo = n.midi
+    if (n.midi > hi) hi = n.midi
+  }
+
+  const src = audioCtx.createBufferSource()
+  src.buffer = audioBuffer
+  src.connect(audioCtx.destination)
+  const t0 = audioCtx.currentTime + COUNTDOWN + 0.25
+  src.start(t0)
+
+  game = {
+    notes, lo, hi, src, t0,
+    idx: 0, hit: 0, miss: 0, combo: 0, best: 0,
+    judged: new Map(),
+    lastJudge: '',
+    raf: 0,
+  }
+  document.getElementById('game').textContent = '停止'
+  document.getElementById('pads').classList.add('on')
+  document.getElementById('staff').style.display = 'block'
+  loopGame()
+  src.onended = () => { if (game) stopGame() }
+}
+
+function stopGame() {
+  if (!game) return
+  cancelAnimationFrame(game.raf)
+  try { game.src.stop() } catch { /* 已经停了 */ }
+  const { hit, miss, best } = game
+  const total = hit + miss
+  document.getElementById('hud').innerHTML =
+    `结束　对 ${hit}　错 ${miss}` +
+    (total ? `　准确率 ${((hit / total) * 100).toFixed(0)}%` : '') +
+    `　最长连击 ${best}`
+  game = null
+  document.getElementById('game').textContent = '试玩 ↑/↓'
+  document.getElementById('pads').classList.remove('on')
+  document.getElementById('staff').style.display = 'none'
+}
+
+function loopGame() {
+  if (!game) return
+  const now = audioCtx.currentTime - game.t0
+
+  // 倒计时：曲子还没开始
+  if (now < 0) {
+    drawStaff(now)
+    document.getElementById('hud').innerHTML =
+      `<span style="font-size:44px">${Math.ceil(-now)}</span>　准备`
+    game.raf = requestAnimationFrame(loopGame)
+    return
+  }
+
+  // 过了窗口还没按的，算漏
+  while (game.idx < game.notes.length) {
+    const n = game.notes[game.idx]
+    if (now - n.time > HIT_WINDOW) {
+      game.judged.set(game.idx, 'miss')
+      game.miss++
+      game.combo = 0
+      game.lastJudge = '漏'
+      game.idx++
+    } else break
+  }
+
+  drawStaff(now)
+
+  const lastNote = game.notes[game.notes.length - 1]
+  const total = game.hit + game.miss
+  document.getElementById('hud').innerHTML =
+    `<span style="font-size:20px">${game.combo > 1 ? '连击 ' + game.combo : ''}</span>` +
+    `　对 ${game.hit}　错 ${game.miss}` +
+    (total ? `　准确率 ${((game.hit / total) * 100).toFixed(0)}%` : '') +
+    `　${game.lastJudge}`
+
+  if (now > lastNote.time + 1.2) { stopGame(); return }
+  game.raf = requestAnimationFrame(loopGame)
+}
+
+function drawStaff(now) {
+  const c = document.getElementById('staff')
+  const dpr = window.devicePixelRatio || 1
+  const w = c.clientWidth
+  const h = 260
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr)
+    c.height = Math.round(h * dpr)
+  }
+  const g = c.getContext('2d')
+  g.setTransform(dpr, 0, 0, dpr, 0, 0)
+  g.clearRect(0, 0, w, h)
+
+  const lineX = w * LINE_X
+  const pxPerSec = (w - lineX) / LEAD
+  const xOf = (t) => lineX + (t - now) * pxPerSec
+  const span = Math.max(6, game.hi - game.lo)
+  const yOf = (m) => h - 24 - ((m - game.lo) / span) * (h - 48)
+
+  // 横向网格：每秒一条
+  g.strokeStyle = '#1c2130'
+  g.lineWidth = 1
+  const firstSec = Math.ceil(now - TRAIL)
+  for (let s = firstSec; s <= now + LEAD; s++) {
+    const x = xOf(s)
+    if (x < 0 || x > w) continue
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke()
+  }
+
+  // 判定线
+  g.strokeStyle = '#5ad1e6'
+  g.lineWidth = 2
+  g.beginPath(); g.moveTo(lineX, 0); g.lineTo(lineX, h); g.stroke()
+  g.lineWidth = 1
+
+  // 相邻音符连线 + 音符
+  let prev = null
+  for (let i = 0; i < game.notes.length; i++) {
+    const n = game.notes[i]
+    const x = xOf(n.time)
+    if (x < -20) { prev = n; continue }
+    if (x > w + 20) break
+
+    const y = yOf(n.midi)
+    if (prev) {
+      // 上一个音可能早就走出左边界了：从画布左缘接过来，别让线断掉
+      const rawX = xOf(prev.time)
+      const px = Math.max(0, rawX)
+      const py = yOf(prev.midi)
+      g.strokeStyle = '#2e3a5c'
+      g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke()
+      if (rawX < 0) {
+        // 补一个小箭头，提示这条线是从左边接过来的
+        g.fillStyle = '#2e3a5c'
+        g.beginPath()
+        g.moveTo(0, py - 5); g.lineTo(7, py); g.lineTo(0, py + 5)
+        g.fill()
+      }
+    }
+
+    // 判定球保持小；判定窗口画成球两边的一段淡色横条，不然大球会糊成一片
+    const mark = game.judged.get(i)
+    const halfWindow = pxPerSec * HIT_WINDOW
+    g.fillStyle = mark === 'hit' ? 'rgba(94,224,138,.22)'
+      : mark === 'miss' ? 'rgba(224,96,95,.22)'
+      : 'rgba(143,180,255,.16)'
+    g.fillRect(x - halfWindow, y - 2, halfWindow * 2, 4)
+
+    g.beginPath()
+    g.arc(x, y, 7, 0, Math.PI * 2)
+    g.fillStyle = mark === 'hit' ? '#5ee08a' : mark === 'miss' ? '#e0605f' : '#8fb4ff'
+    g.fill()
+    prev = n
+  }
+}
+
+// 判定：找离现在最近、还没判的那个音符
+function answer(dir) {
+  if (!game) return
+  const now = audioCtx.currentTime - game.t0
+  if (now < 0) return   // 倒计时里按了不算
+
+  let pick = -1
+  let bestDt = Infinity
+  for (let i = game.idx; i < game.notes.length; i++) {
+    const n = game.notes[i]
+    if (n.time - now > HIT_WINDOW) break
+    if (game.judged.has(i)) continue
+    const dt = Math.abs(n.time - now)
+    if (dt < bestDt) { bestDt = dt; pick = i }
+  }
+  if (pick < 0 || bestDt > HIT_WINDOW) { game.lastJudge = '太早'; return }
+
+  const n = game.notes[pick]
+  const ok = n.dir === 'any' || n.dir === dir
+  game.judged.set(pick, ok ? 'hit' : 'miss')
+  if (ok) {
+    game.hit++
+    game.combo++
+    if (game.combo > game.best) game.best = game.combo
+    game.lastJudge = '对'
+  } else {
+    game.miss++
+    game.combo = 0
+    game.lastJudge = '错'
+  }
+  while (game.idx < game.notes.length && game.judged.has(game.idx)) game.idx++
+}
+
+document.addEventListener('keydown', (e) => {
+  const dir = e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : null
+  if (!dir) return
+  e.preventDefault()
+  answer(dir)
+})
+
+// 手机：点上半屏算 ↑，下半屏算 ↓；底部两个大按钮也走这里
+document.addEventListener('touchstart', (e) => {
+  if (!game) return
+  const touch = e.touches[0]
+  if (!touch) return
+  if (touch.target.closest('button, input, select, label')) return
+  answer(touch.clientY < window.innerHeight / 2 ? 'up' : 'down')
+}, { passive: true })
+
+// ───────────────────────── 界面接线 ─────────────────────────
+const drop = document.getElementById('drop')
+const fileInput = document.getElementById('file')
+
+drop.addEventListener('click', () => fileInput.click())
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over') })
+drop.addEventListener('dragleave', () => drop.classList.remove('over'))
+drop.addEventListener('drop', async (e) => {
+  e.preventDefault()
+  drop.classList.remove('over')
+  const f = e.dataTransfer.files[0]
+  if (f) await loadFile(f)
+})
+fileInput.addEventListener('change', async () => {
+  const f = fileInput.files[0]
+  if (f) await loadFile(f)
+})
+
+async function loadFile(f) {
+  fileName = f.name
+  document.getElementById('drop').textContent = `载入 ${f.name}…`
+  pcm = await decode(await f.arrayBuffer())
+  document.getElementById('drop').textContent = `${f.name}（${(pcm.length / sampleRate).toFixed(1)}s）— 换一个文件就再拖进来`
+  cache = { pcm: null, mode: null, onsets: null }   // 换了文件，缓存作废
+  document.getElementById('go').disabled = false
+  document.getElementById('log').textContent = ''
+  document.getElementById('seq').textContent = ''
+  draw(pcm, [])
+}
+
+document.getElementById('go').addEventListener('click', analyze)
+document.getElementById('play').addEventListener('click', play)
+document.getElementById('game').addEventListener('click', startGame)
+
+// 难度滑块一动就更新名字，不用等分析
+const LEVEL_NAMES = { 1: '轻松', 2: '容易', 3: '普通', 4: '偏难', 5: '困难' }
+const levelInput = document.getElementById('level')
+const levelLabel = document.getElementById('levelName')
+levelInput.addEventListener('input', () => {
+  levelLabel.textContent = LEVEL_NAMES[Number(levelInput.value)] ?? '普通'
+  // 已经分析过这首歌的话，拉滑条直接重筛，几毫秒的事
+  if (pcm && cache.pcm === pcm) analyze()
+})
+for (const [id, dir] of [['padUp', 'up'], ['padDown', 'down']]) {
+  const el = document.getElementById(id)
+  // pointerdown 比 click 快：手机上没有那 300ms 的确认延迟。
+  // 不调 preventDefault —— 它会吞掉 mouseup，:active 擦不掉，按钮就一直亮着。
+  el.addEventListener('pointerdown', () => { el.classList.add('press'); answer(dir) })
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel', 'blur']) {
+    el.addEventListener(ev, () => {
+      el.classList.remove('press')
+      if (document.activeElement === el) el.blur()
+    })
+  }
+}
+</script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
