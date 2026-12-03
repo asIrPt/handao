@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>漢纛 · handao</title>
+<meta name="description" content="一个人的游戏和工具集。纯前端，点开就能玩。">
+<style>
+  :root {
+    --bg: #f6f6f3;
+    --card: #ffffff;
+    --line: #e2e2dc;
+    --text: #1b1b19;
+    --dim: #6d6d66;
+    --accent: #a8322a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1117;
+      --card: #171a23;
+      --line: #262b39;
+      --text: #e6e9f2;
+      --dim: #8b93a7;
+      --accent: #d0564a;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.7 system-ui, "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background .2s, color .2s;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 72px 24px 48px; }
+
+  header { text-align: center; margin-bottom: 56px; }
+  h1 {
+    font-size: 56px; letter-spacing: .18em; margin: 0 0 12px;
+    font-weight: 600;
+  }
+  .latin {
+    color: var(--dim); letter-spacing: .32em; font-size: 13px;
+    text-transform: uppercase; margin-bottom: 20px;
+  }
+  .sub { color: var(--dim); font-size: 15px; }
+
+  .grid {
+    display: grid; gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+  a.card {
+    display: block; background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 20px 20px 18px; text-decoration: none;
+    color: inherit;
+    transition: border-color .15s, transform .15s, box-shadow .15s;
+  }
+  a.card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(0,0,0,.06);
+  }
+  .card h2 { font-size: 19px; margin: 0 0 6px; font-weight: 600; }
+  .card p { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.6; }
+  .tag {
+    display: inline-block; margin-top: 12px; font-size: 12px;
+    color: var(--accent); letter-spacing: .08em;
+  }
+
+  footer {
+    margin-top: 72px; padding-top: 28px; border-top: 1px solid var(--line);
+    text-align: center; color: var(--dim); font-size: 14px; line-height: 2;
+  }
+  footer .motto { color: var(--text); letter-spacing: .12em; }
+
+  @media (max-width: 520px) {
+    .wrap { padding: 44px 18px 32px; }
+    h1 { font-size: 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>漢纛</h1>
+    <div class="latin">handao</div>
+    <div class="sub">一个人的游戏和工具集，点开就能玩。</div>
+  </header>
+
+  <main class="grid">
+    <a class="card" href="games/2048.html">
+      <h2>2048</h2>
+      <p>合并相同数字，凑到 2048。方向键或滑动。</p>
+      <span class="tag">益智</span>
+    </a>
+
+    <a class="card" href="games/2048-solver.html">
+      <h2>2048 · Solver</h2>
+      <p>同一个棋盘，交给程序自己下。</p>
+      <span class="tag">自动</span>
+    </a>
+
+    <a class="card" href="games/match3.html">
+      <h2>消消乐</h2>
+      <p>三个连成一条就消掉，看看能撑多久。</p>
+      <span class="tag">消除</span>
+    </a>
+
+    <a class="card" href="games/snake-game.html">
+      <h2>贪吃蛇</h2>
+      <p>越吃越长，撞墙就完。</p>
+      <span class="tag">街机</span>
+    </a>
+  </main>
+
+  <footer>
+    <div class="motto">擎漢纛不倒，此战犹未败矣</div>
+    <div>纯前端，没有后端，也没有追踪。</div>
+  </footer>
+
+</div>
+</body>
+</html>
