@@ -314,7 +314,7 @@
   }
 
   /* 手机端元素默认隐藏 */
-  .m-side, .m-joystick, .m-aimstick, .m-actions, .m-hud, .m-controls, .m-items, .m-pause, .rotate-hint { display: none; }
+  .m-side, .m-joystick, .m-aimstick, .m-actions, .m-hud, .m-controls, .m-items, .m-pause, .m-skillhint, .rotate-hint { display: none; }
 
   /* 窄屏平板/小屏桌面：注意必须放在手机横屏样式之前，否则会覆盖横屏布局 */
   @media (max-width: 980px) {
@@ -444,6 +444,29 @@
       -webkit-user-select: none;
       -webkit-touch-callout: none;
     }
+    .m-item.armed {
+      border-color: #ffcd5a !important;
+      background: rgba(255, 205, 90, 0.22);
+      box-shadow: 0 0 0 2px rgba(255, 205, 90, 0.45);
+    }
+    /* 技能瞄准提示 */
+    .m-skillhint {
+      display: block;
+      position: fixed;
+      left: 50%;
+      bottom: calc(72px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 10;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: rgba(255, 205, 90, 0.16);
+      border: 1px solid rgba(255, 205, 90, 0.5);
+      color: #ffe6a8;
+      font: 600 12px/1 "Microsoft YaHei", sans-serif;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .m-skillhint.hidden { display: none; }
     .m-hud {
       display: flex;
       position: fixed;
@@ -537,7 +560,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克闯关 · 射击版 <span class="ver">v13</span></h1>
+      <h1>坦克闯关 · 射击版 <span class="ver">0.14</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -674,12 +697,15 @@
       <span class="m-hp" id="m-hp">♥♥♥</span>
       <span class="m-ammo" id="m-ammo">5 / 5</span>
       <span class="m-time" id="m-time">⏱ 0.0s</span>
-      <span class="m-ver">v13</span>
+      <span class="m-ver">0.14</span>
     </div>
   </div>
 
   <!-- 手机端：暂停/退出（等同 PC 端 L 键） -->
   <button class="m-pause" id="pause-btn" type="button">暂停</button>
+
+  <!-- 手机端：技能瞄准提示 -->
+  <div class="m-skillhint hidden" id="skill-hint">拖动右摇杆瞄准，松手释放</div>
 
   <div class="rotate-hint">请横屏游玩</div>
 
@@ -735,6 +761,7 @@
                 <li>右侧瞄准摇杆：按住拖动控制炮筒方向，同时自动连续射击，松开停止</li>
                 <li>车体与炮筒独立，可边跑边往任意方向打</li>
                 <li>三个道具键：点按使用，向左滑动丢弃</li>
+                <li>方向类技能（位移 / 重炮 / 推箱 / 激光）：点技能键选中后，拖动右摇杆瞄准，松手释放</li>
                 <li>顶部「暂停」：继续游戏或重来</li>
               </ul>
             </div>
@@ -790,6 +817,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=13"></script>
+  <script type="module" src="./game.js?v=0.14"></script>
 </body>
 </html>

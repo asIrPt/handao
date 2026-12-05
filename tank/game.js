@@ -85,6 +85,7 @@ const aimStickEl = document.getElementById('aim-stick')
 const aimKnobEl = document.getElementById('aim-knob')
 const reloadBtn = document.getElementById('reload-btn')
 const pauseBtn = document.getElementById('pause-btn')
+const skillHintEl = document.getElementById('skill-hint')
 const touchMove = { active: false, x: 0, y: 0, used: false, aim: 0 }
 // 右摇杆：控制炮筒朝向并持续开火
 const touchAim = { active: false, x: 0, y: 0, angle: 0, used: false }
@@ -137,6 +138,10 @@ let totalTime = 0 // 本局总用时（秒）
 let timerHudTick = -1
 
 let inventory = [null, null, null]
+// 手机端：已选中等待瞄准释放的技能格（-1 表示没有）
+let armedSlot = -1
+// 需要方向的道具：点按后进入瞄准，松手释放
+const DIRECTIONAL_ITEMS = new Set([T.DASH, T.CANNON, T.CRATE_ITEM, T.LASER])
 let bombs = []
 let explosions = []
 let laserBeam = null
@@ -232,6 +237,7 @@ function newLevel(nextSeed = (Math.random() * 1e9) | 0) {
   player = { x: startPos.x, y: startPos.y, angle: 0, turret: 0, speed: 140, radius: 11 }
   touchAim.used = false
   touchAim.active = false
+  armedSlot = -1
   bullets = []
   particles = []
   fireCd = 0
@@ -293,8 +299,23 @@ function updateHud() {
     if (mEl) {
       mEl.textContent = inventory[i] ? ITEM_STYLE[inventory[i]].glyph : '空'
       mEl.style.borderColor = inventory[i] ? ITEM_STYLE[inventory[i]].fg : 'rgba(255,255,255,0.18)'
+      if (armedSlot === i) mEl.classList.add('armed')
+      else mEl.classList.remove('armed')
     }
   }
+  updateSkillHint()
+}
+
+// 手机端瞄准提示：选中方向类技能时显示
+function updateSkillHint() {
+  if (!skillHintEl) return
+  const item = armedSlot >= 0 ? inventory[armedSlot] : null
+  if (!item) {
+    skillHintEl.classList.add('hidden')
+    return
+  }
+  skillHintEl.textContent = `${ITEM_NAMES[item]}：拖动右摇杆瞄准，松手释放`
+  skillHintEl.classList.remove('hidden')
 }
 
 // 时间格式化：不足 1 分钟显示 12.3s，超过显示 1:05.2
@@ -330,6 +351,7 @@ function die() {
   }
   dead = true
   firing = false
+  armedSlot = -1
   keys.clear()
   diedThisFrame = true
   if (deathLevelEl) deathLevelEl.textContent = `到达第 ${level} 关`
@@ -345,6 +367,7 @@ function restartRun() {
   paused = false
   totalTime = 0
   hp = PLAYER_MAX_HP
+  armedSlot = -1
   inventory = [null, null, null]
   if (deathScreenEl) deathScreenEl.classList.add('hidden')
   if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
@@ -395,8 +418,7 @@ function onEnemyKilled(e) {
   map.tiles[i] = ITEM_TYPES[Math.floor(Math.random() * ITEM_TYPES.length)]
 }
 
-function dashForward() {
-  const a = player.angle
+function dashForward(a = player.angle) {
   let bx = player.x
   let by = player.y
   const steps = 24
@@ -412,8 +434,7 @@ function dashForward() {
   burst(player.x, player.y, '#8fe3ff', 10)
 }
 
-function fireHeavy() {
-  const a = player.turret
+function fireHeavy(a = player.turret) {
   bullets.push({
     x: player.x + Math.cos(a) * 23,
     y: player.y + Math.sin(a) * 23,
@@ -426,9 +447,9 @@ function fireHeavy() {
 }
 
 // 在面前一格放置推箱：空地和坑都行（填坑），返回是否放置成功
-function placeCrateItem() {
-  const fx = player.x + Math.cos(player.angle) * TILE
-  const fy = player.y + Math.sin(player.angle) * TILE
+function placeCrateItem(a = player.angle) {
+  const fx = player.x + Math.cos(a) * TILE
+  const fy = player.y + Math.sin(a) * TILE
   const tx = Math.floor(fx / TILE)
   const ty = Math.floor(fy / TILE)
   if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) return false
@@ -525,8 +546,7 @@ function gravityField() {
 }
 
 // 激光：瞬间贯穿全图，穿墙命中路径上的所有敌人
-function fireLaser() {
-  const a = player.turret
+function fireLaser(a = player.turret) {
   laserBeam = { angle: a, timer: 0.35 }
   for (const e of [...enemies]) {
     const dx = e.x - player.x
@@ -703,6 +723,7 @@ if (joystickEl) {
 }
 
 // 右摇杆：按住即开火，拖动控制炮筒方向，松手停止并保持最后朝向
+// 若已选中方向类技能，则拖动瞄准、松手释放技能
 if (aimStickEl) {
   let aimPointer = null
   const knob = aimKnobEl
@@ -727,13 +748,39 @@ if (aimStickEl) {
     }
     if (knob) knob.style.transform = `translate(${dx}px, ${dy}px)`
   }
-  const resetAim = () => {
+  // 松手释放已选中的技能
+  const releaseSkill = () => {
+    const slot = armedSlot
+    if (slot < 0) return
+    const item = inventory[slot]
+    if (!item) {
+      armedSlot = -1
+      updateHud()
+      return
+    }
+    const ang = touchAim.used ? touchAim.angle : player.turret
+    player.turret = ang
+    if (item === T.DASH) dashForward(ang)
+    else if (item === T.CANNON) fireHeavy(ang)
+    else if (item === T.LASER) fireLaser(ang)
+    else if (item === T.CRATE_ITEM) {
+      // 面前放不了就不消耗，保持瞄准状态
+      if (!placeCrateItem(ang)) return
+    }
+    inventory[slot] = null
+    armedSlot = -1
+    buzz()
+    updateHud()
+  }
+  const finishAim = (fire) => {
+    const shouldFire = fire && canControl()
     aimPointer = null
     touchAim.active = false
     touchAim.x = 0
     touchAim.y = 0
     firing = false
     if (knob) knob.style.transform = 'translate(0px, 0px)'
+    if (shouldFire) releaseSkill()
   }
   aimStickEl.addEventListener('pointerdown', (e) => {
     if (!canControl()) return
@@ -744,16 +791,17 @@ if (aimStickEl) {
       /* 忽略 */
     }
     setAim(e)
-    firing = true
+    // 有技能待释放时不打普通子弹
+    firing = armedSlot < 0
     buzz()
     e.preventDefault()
   })
   aimStickEl.addEventListener('pointermove', (e) => {
     if (aimPointer === e.pointerId) setAim(e)
   })
-  aimStickEl.addEventListener('pointerup', resetAim)
-  aimStickEl.addEventListener('pointercancel', resetAim)
-  aimStickEl.addEventListener('lostpointercapture', resetAim)
+  aimStickEl.addEventListener('pointerup', () => finishAim(true))
+  aimStickEl.addEventListener('pointercancel', () => finishAim(false))
+  aimStickEl.addEventListener('lostpointercapture', () => finishAim(false))
 }
 // 换弹 / 道具改为 pointerdown：摇杆按住时也能同时触发
 if (reloadBtn) {
@@ -793,6 +841,7 @@ for (let i = 0; i < mobileSlotEls.length; i++) {
       swiped = true
       if (inventory[i]) {
         inventory[i] = null
+        if (armedSlot === i) armedSlot = -1
         burst(player.x, player.y, '#9fb0c2', 6)
         updateHud()
         buzz()
@@ -803,11 +852,19 @@ for (let i = 0; i < mobileSlotEls.length; i++) {
     const dt = performance.now() - startT
     startT = 0
     if (swiped) { e.preventDefault(); return }
-    // 短按（< 400ms）才算使用
+    // 短按（< 400ms）才算操作
     if (dt > 400) return
     if (!canControl()) return
-    if (inventory[i]) buzz()
-    useItem(i)
+    const item = inventory[i]
+    if (!item) { e.preventDefault(); return }
+    buzz()
+    if (DIRECTIONAL_ITEMS.has(item)) {
+      // 方向类技能：选中 / 取消选中，等待右摇杆瞄准后松手释放
+      armedSlot = armedSlot === i ? -1 : i
+      updateHud()
+    } else {
+      useItem(i)
+    }
     e.preventDefault()
   })
 }
