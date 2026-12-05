@@ -8,19 +8,20 @@ const SOLID = new Set([T.WALL, T.BOX, T.DOOR, T.CRATE])
 
 const BULLET_SPEED = 620
 const FIRE_INTERVAL = 0.16
-const MAG_SIZE = 5
+const BASE_MAG = 5
+const BASE_MAX_HP = 3
+const BASE_RANGE_TILES = 7
+const BASE_SPEED = 140
 const RELOAD_TIME = 1.5
 const TRANSITION_TIME = 2
 const TRANSITION_FADE_IN = 0.6
 const TRANSITION_FADE_OUT = 0.7
-const PLAYER_MAX_HP = 3
 const ENEMY_HP = 3
 const BOSS_HP = 10
 const MELEE_SPEED = 92
 const RANGED_SPEED = 64
 const RANGED_RANGE = TILE * 4
 const BOSS_ALERT_RANGE = TILE * 6
-const PLAYER_RANGE = TILE * 7
 const BLINK_DISTANCE = TILE * 3
 const ITEM_NAMES = {
   [T.MEDKIT]: '医疗箱',
@@ -217,6 +218,22 @@ function sfx(name) {
     case 'ui':
       sfxTone('sine', 620, 760, 0.06, 0.07)
       break
+    case 'clink':
+      sfxTone('triangle', 1700, 1250, 0.12, 0.13)
+      sfxTone('sine', 2500, 1900, 0.2, 0.08, 0.01)
+      break
+    case 'part':
+      sfxTone('sine', 620, 940, 0.18, 0.12)
+      sfxTone('sine', 940, 1240, 0.2, 0.11, 0.16)
+      sfxTone('sine', 1240, 1560, 0.3, 0.09, 0.34)
+      break
+    case 'trophy':
+      sfxTone('sine', 523, 523, 0.18, 0.12)
+      sfxTone('sine', 659, 659, 0.18, 0.12, 0.14)
+      sfxTone('sine', 784, 784, 0.2, 0.12, 0.28)
+      sfxTone('sine', 1047, 1047, 0.55, 0.13, 0.44)
+      sfxTone('triangle', 1568, 1568, 0.5, 0.06, 0.5)
+      break
   }
 }
 
@@ -237,10 +254,17 @@ const restartBtn = document.getElementById('restart')
 const pauseScreenEl = document.getElementById('pause-screen')
 const resumeBtn = document.getElementById('resume')
 const restartRunBtn = document.getElementById('restart-run')
-const slotEls = [
-  document.getElementById('slot-e'),
-  document.getElementById('slot-d'),
-  document.getElementById('slot-c'),
+const menuFromDeathBtn = document.getElementById('menu-from-death')
+const menuFromPauseBtn = document.getElementById('menu-from-pause')
+const pcSlotEls = [
+  document.getElementById('pc-slot-e'),
+  document.getElementById('pc-slot-d'),
+  document.getElementById('pc-slot-c'),
+]
+const pcSlotNameEls = [
+  document.getElementById('pc-slot-e-name'),
+  document.getElementById('pc-slot-d-name'),
+  document.getElementById('pc-slot-c-name'),
 ]
 const mobileHpEl = document.getElementById('m-hp')
 const mobileAmmoEl = document.getElementById('m-ammo')
@@ -287,12 +311,189 @@ function saveBest(v) {
   }
 }
 
+// 最高纪录对应的最短到达用时、累计游玩总时间
+const BEST_TIME_KEY = 'tank_best_time'
+const PLAY_TIME_KEY = 'tank_play_time'
+
+function loadBestTime() {
+  try {
+    const v = Number(localStorage.getItem(BEST_TIME_KEY))
+    return Number.isFinite(v) && v > 0 ? v : null
+  } catch {
+    return null
+  }
+}
+function saveBestTime(v) {
+  try {
+    localStorage.setItem(BEST_TIME_KEY, String(v))
+  } catch {
+    /* 忽略 */
+  }
+}
+function loadPlayTime() {
+  try {
+    const v = Number(localStorage.getItem(PLAY_TIME_KEY))
+    return Number.isFinite(v) && v > 0 ? v : 0
+  } catch {
+    return 0
+  }
+}
+function savePlayTime() {
+  try {
+    localStorage.setItem(PLAY_TIME_KEY, String(Math.floor(totalPlayTime)))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+// ---------- 坦克皮肤（64 色） ----------
+const SKIN_TOTAL = 64
+const SKIN_KEY = 'tank_skins'
+const SKIN_SELECT_KEY = 'tank_skin'
+// 用 HSL 均匀生成 64 种颜色
+const TANK_COLORS = (() => {
+  const arr = []
+  for (let i = 0; i < SKIN_TOTAL; i++) {
+    const h = Math.round((i * 360) / SKIN_TOTAL)
+    const s = 55 + (i % 3) * 12
+    const l = 44 + (i % 2) * 10
+    arr.push({ h, s, l })
+  }
+  return arr
+})()
+
+let tankSkin = 0
+let unlockedSkins = new Set()
+
+function loadSkins() {
+  try {
+    const raw = localStorage.getItem(SKIN_KEY)
+    if (raw) {
+      const arr = JSON.parse(raw)
+      if (Array.isArray(arr)) {
+        for (const v of arr) {
+          if (Number.isInteger(v) && v >= 0 && v < SKIN_TOTAL) unlockedSkins.add(v)
+        }
+      }
+    }
+  } catch {
+    /* 忽略 */
+  }
+  unlockedSkins.add(0)
+  try {
+    const cur = Number(localStorage.getItem(SKIN_SELECT_KEY))
+    if (Number.isInteger(cur) && unlockedSkins.has(cur)) tankSkin = cur
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function saveSkins() {
+  try {
+    localStorage.setItem(SKIN_KEY, JSON.stringify([...unlockedSkins]))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function saveSkin() {
+  try {
+    localStorage.setItem(SKIN_SELECT_KEY, String(tankSkin))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+// 由色号推导车体四层颜色
+function tankPalette(idx = tankSkin) {
+  const c = TANK_COLORS[idx % SKIN_TOTAL]
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+  return {
+    body: `hsl(${c.h}, ${c.s}%, ${c.l}%)`,
+    turret: `hsl(${c.h}, ${clamp(c.s + 12, 0, 95)}%, ${clamp(c.l + 18, 0, 82)}%)`,
+    barrel: `hsl(${c.h}, ${c.s}%, ${clamp(c.l - 12, 12, 60)}%)`,
+    stroke: `hsl(${c.h}, ${clamp(c.s, 20, 70)}%, ${clamp(c.l - 24, 10, 40)}%)`,
+  }
+}
+
+loadSkins()
+
+// ---------- 改装系统（配件 / 升级 / 成就奖杯） ----------
+const PARTS_KEY = 'tank_parts'
+const UPGRADE_KEY = 'tank_upgrades'
+const TROPHY_KEY = 'tank_trophies'
+const PART_TRACKS = ['range', 'mag', 'speed', 'hp']
+const PART_NAMES = { range: '射程', mag: '弹夹', speed: '移速', hp: '血量' }
+const UPGRADE_MAX = 10
+
+let parts = { range: 0, mag: 0, speed: 0, hp: 0 }
+let upgrades = { range: 0, mag: 0, speed: 0, hp: 0 }
+let trophies = 0
+
+function loadProgress() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PARTS_KEY) || 'null')
+    if (p && typeof p === 'object') {
+      for (const k of PART_TRACKS) {
+        if (Number.isInteger(p[k]) && p[k] >= 0) parts[k] = p[k]
+      }
+    }
+  } catch {
+    /* 忽略 */
+  }
+  try {
+    const u = JSON.parse(localStorage.getItem(UPGRADE_KEY) || 'null')
+    if (u && typeof u === 'object') {
+      for (const k of PART_TRACKS) {
+        if (Number.isInteger(u[k]) && u[k] >= 0) upgrades[k] = Math.min(UPGRADE_MAX, u[k])
+      }
+    }
+  } catch {
+    /* 忽略 */
+  }
+  try {
+    const t = Number(localStorage.getItem(TROPHY_KEY))
+    if (Number.isInteger(t) && t > 0) trophies = t
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function saveProgress() {
+  try {
+    localStorage.setItem(PARTS_KEY, JSON.stringify(parts))
+    localStorage.setItem(UPGRADE_KEY, JSON.stringify(upgrades))
+    localStorage.setItem(TROPHY_KEY, String(trophies))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+// 升级后的实际数值
+function magSize() {
+  return BASE_MAG + upgrades.mag
+}
+function maxHp() {
+  return BASE_MAX_HP + upgrades.hp
+}
+function playerRange() {
+  return TILE * (BASE_RANGE_TILES + upgrades.range * 0.5)
+}
+function playerSpeed() {
+  return BASE_SPEED * (1 + upgrades.speed * 0.06)
+}
+
+loadProgress()
+
 let map = null
 let player = null
 let seed = 0
 let level = 1
 let runRecord = 1
 let bestLevel = loadBest()
+let bestTime = loadBestTime()
+let totalPlayTime = loadPlayTime()
+let playSaveAcc = 0
 let doorOpen = false
 let startPos = { x: 0, y: 0 }
 let goalPos = { x: 0, y: 0 }
@@ -303,7 +504,7 @@ let particles = []
 let firing = false
 let fireCd = 0
 let muzzleFlash = 0
-let ammo = MAG_SIZE
+let ammo = BASE_MAG
 let reloading = false
 let reloadTimer = 0
 let transition = 0
@@ -328,7 +529,7 @@ let slowTimer = 0
 
 let enemies = []
 let enemyBullets = []
-let hp = PLAYER_MAX_HP
+let hp = BASE_MAX_HP
 let invuln = 0
 let playerHitFlash = 0
 let diedThisFrame = false
@@ -412,7 +613,7 @@ function newLevel(nextSeed = (Math.random() * 1e9) | 0) {
     if (map.tiles[i] === T.SWITCH) switches.push(tileCenter(i))
   }
 
-  player = { x: startPos.x, y: startPos.y, angle: 0, turret: 0, speed: 140, radius: 11 }
+  player = { x: startPos.x, y: startPos.y, angle: 0, turret: 0, speed: playerSpeed(), radius: 11 }
   touchAim.used = false
   touchAim.active = false
   armedSlot = -1
@@ -420,7 +621,7 @@ function newLevel(nextSeed = (Math.random() * 1e9) | 0) {
   particles = []
   fireCd = 0
   muzzleFlash = 0
-  ammo = MAG_SIZE
+  ammo = magSize()
   reloading = false
   reloadTimer = 0
   dead = false
@@ -457,8 +658,8 @@ function updateHud() {
   if (mobileRunRecordEl) mobileRunRecordEl.textContent = String(runRecord)
   if (mobileBestRecordEl) mobileBestRecordEl.textContent = String(bestLevel)
   const hearts = (() => {
-    const n = Math.max(0, Math.min(hp, PLAYER_MAX_HP))
-    return '♥'.repeat(n) + '♡'.repeat(PLAYER_MAX_HP - n)
+    const n = Math.max(0, Math.min(hp, maxHp()))
+    return '♥'.repeat(n) + '♡'.repeat(maxHp() - n)
   })()
   if (hpEl) hpEl.textContent = hearts
   if (mobileHpEl) mobileHpEl.textContent = hearts
@@ -467,14 +668,18 @@ function updateHud() {
   let ammoText
   if (infiniteAmmoTimer > 0) ammoText = `∞ ${infiniteAmmoTimer.toFixed(1)}s`
   else if (reloading) ammoText = `换弹中 ${Math.max(0, reloadTimer).toFixed(1)}s`
-  else ammoText = `${ammo} / ${MAG_SIZE}`
+  else ammoText = `${ammo} / ${magSize()}`
   if (ammoEl) ammoEl.textContent = ammoText
   if (mobileAmmoEl) mobileAmmoEl.textContent = ammoText
   if (pcAmmoEl) pcAmmoEl.textContent = ammoText
 
-  for (let i = 0; i < slotEls.length; i++) {
-    const el = slotEls[i]
-    if (el) el.textContent = inventory[i] ? ITEM_NAMES[inventory[i]] : '空'
+  for (let i = 0; i < 3; i++) {
+    const pEl = pcSlotNameEls[i]
+    if (pEl) pEl.textContent = inventory[i] ? ITEM_NAMES[inventory[i]] : '空'
+    const pBtn = pcSlotEls[i]
+    if (pBtn) {
+      pBtn.style.borderColor = inventory[i] ? ITEM_STYLE[inventory[i]].fg : 'rgba(255,255,255,0.18)'
+    }
     const mEl = mobileSlotEls[i]
     if (mEl) {
       mEl.textContent = inventory[i] ? ITEM_STYLE[inventory[i]].glyph : '空'
@@ -517,7 +722,7 @@ function updateTimerHud() {
 
 // 换弹：1.5 秒，期间不能射击；打空后自动触发
 function startReload() {
-  if (reloading || ammo >= MAG_SIZE) return
+  if (reloading || ammo >= magSize()) return
   reloading = true
   reloadTimer = RELOAD_TIME
   sfx('reload')
@@ -550,12 +755,36 @@ function restartRun() {
   dead = false
   paused = false
   totalTime = 0
-  hp = PLAYER_MAX_HP
+  hp = maxHp()
   armedSlot = -1
   inventory = [null, null, null]
   if (deathScreenEl) deathScreenEl.classList.add('hidden')
   if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
   newLevel()
+}
+
+// 死亡界面/暂停菜单点「主菜单」：重置本局并回到主界面
+function backToMenu() {
+  started = false
+  level = 1
+  runRecord = 1
+  dead = false
+  paused = false
+  firing = false
+  keys.clear()
+  totalTime = 0
+  hp = maxHp()
+  armedSlot = -1
+  inventory = [null, null, null]
+  if (deathScreenEl) deathScreenEl.classList.add('hidden')
+  if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
+  if (helpScreenEl) helpScreenEl.classList.add('hidden')
+  if (menuScreenEl) menuScreenEl.classList.remove('hidden')
+  updateMenuStats()
+  updateMenuColor()
+  spawnToys()
+  newLevel()
+  sfx('ui')
 }
 
 // ---------- 道具 ----------
@@ -594,9 +823,43 @@ function damageEnemy(e, amount) {
   if (idx >= 0) enemies.splice(idx, 1)
 }
 
-// 击杀 BOSS：随机掉落一个道具
+// 十进制表示里是否有 3 位以上的顺子（123、321 等）
+function isStraightSeed(n) {
+  const s = String(n)
+  let cur = 1
+  let dir = 0
+  for (let i = 1; i < s.length; i++) {
+    const d = s.charCodeAt(i) - s.charCodeAt(i - 1)
+    if (d === 1 || d === -1) {
+      if (d === dir) cur++
+      else {
+        dir = d
+        cur = 2
+      }
+    } else {
+      dir = 0
+      cur = 1
+    }
+    if (cur >= 3) return true
+  }
+  return false
+}
+
+// 种子号里是否含连续 666 / 888
+function seedHasTriple(n) {
+  const s = String(n)
+  return s.includes('666') || s.includes('888')
+}
+
+// 击杀 BOSS：随机掉落一个道具 + 有概率解锁新颜色
 function onEnemyKilled(e) {
   if (e.type !== 'boss') return
+  // 坦克颜色：25% 概率
+  if (Math.random() < 0.25) unlockRandomSkin()
+  // 顺子种子：必掉一个随机配件
+  if (isStraightSeed(seed)) grantRandomPart()
+  // 种子含 666 / 888：获得成就奖杯
+  if (seedHasTriple(seed)) awardTrophy()
   const tx = Math.floor(e.x / TILE)
   const ty = Math.floor(e.y / TILE)
   if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) return
@@ -771,8 +1034,8 @@ function useItem(slot) {
   const t = inventory[slot]
   if (!t) return
   if (t === T.MEDKIT) {
-    if (hp >= PLAYER_MAX_HP) return
-    hp = PLAYER_MAX_HP
+    if (hp >= maxHp()) return
+    hp = maxHp()
     burst(player.x, player.y, '#7dffb0', 10)
     sfx('medkit')
     inventory[slot] = null
@@ -831,6 +1094,18 @@ function resumeGame() {
 if (restartBtn) restartBtn.addEventListener('click', restartRun)
 if (resumeBtn) resumeBtn.addEventListener('click', resumeGame)
 if (restartRunBtn) restartRunBtn.addEventListener('click', restartRun)
+if (menuFromDeathBtn) menuFromDeathBtn.addEventListener('click', backToMenu)
+if (menuFromPauseBtn) menuFromPauseBtn.addEventListener('click', backToMenu)
+
+// 端游：点击地图下方的道具格也能使用
+for (let i = 0; i < pcSlotEls.length; i++) {
+  const btn = pcSlotEls[i]
+  if (!btn) continue
+  btn.addEventListener('click', () => {
+    if (!canControl()) return
+    useItem(i)
+  })
+}
 
 addEventListener('keydown', (e) => {
   if (!started) return
@@ -853,6 +1128,11 @@ addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('blur', () => {
   keys.clear()
   firing = false
+})
+// 离开页面时保留累计游玩时间
+addEventListener('pagehide', savePlayTime)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') savePlayTime()
 })
 
 function setMouseFromEvent(e) {
@@ -1282,7 +1562,7 @@ function updateBullets(dt) {
       b.y += (b.vy * dt) / steps
       if (!b.heavy) {
         b.traveled += stepLen
-        if (b.traveled > PLAYER_RANGE) {
+        if (b.traveled > playerRange()) {
           gone = true
           break
         }
@@ -1776,7 +2056,13 @@ function update(dt) {
       runRecord = Math.max(runRecord, level)
       if (level > bestLevel) {
         bestLevel = level
+        bestTime = totalTime
         saveBest(bestLevel)
+        saveBestTime(bestTime)
+      } else if (level === bestLevel && (bestTime === null || totalTime < bestTime)) {
+        // 同样是最高纪录，用时更短则刷新
+        bestTime = totalTime
+        saveBestTime(bestTime)
       }
       newLevel()
     }
@@ -1792,6 +2078,12 @@ function update(dt) {
   // 计时器：只在正常游玩时累加
   levelTime += dt
   totalTime += dt
+  totalPlayTime += dt
+  playSaveAcc += dt
+  if (playSaveAcc >= 5) {
+    playSaveAcc = 0
+    savePlayTime()
+  }
   updateTimerHud()
 
   invuln = Math.max(0, invuln - dt)
@@ -1862,7 +2154,7 @@ function update(dt) {
     reloadTimer -= dt
     if (reloadTimer <= 0) {
       reloading = false
-      ammo = MAG_SIZE
+      ammo = magSize()
       sfx('reloadDone')
       updateHud()
     } else {
@@ -2020,6 +2312,7 @@ function drawTile(t, x, y, time) {
 
 function drawTank() {
   const p = player
+  const pal = tankPalette()
 
   // 车体（跟随移动方向）
   ctx.save()
@@ -2034,8 +2327,8 @@ function drawTank() {
   ctx.fill()
 
   // 车体
-  ctx.fillStyle = '#7fae4f'
-  ctx.strokeStyle = '#2f3d22'
+  ctx.fillStyle = pal.body
+  ctx.strokeStyle = pal.stroke
   ctx.lineWidth = 1.5
   pathRoundRect(-13, -8, 26, 16, 4)
   ctx.fill()
@@ -2048,8 +2341,8 @@ function drawTank() {
   ctx.rotate(p.turret)
 
   // 炮管
-  ctx.fillStyle = '#5d8238'
-  ctx.strokeStyle = '#2f3d22'
+  ctx.fillStyle = pal.barrel
+  ctx.strokeStyle = pal.stroke
   ctx.lineWidth = 1.5
   pathRoundRect(6, -3, 17, 6, 2)
   ctx.fill()
@@ -2058,9 +2351,9 @@ function drawTank() {
   // 炮塔
   ctx.beginPath()
   ctx.arc(0, 0, 7, 0, Math.PI * 2)
-  ctx.fillStyle = '#93c45f'
+  ctx.fillStyle = pal.turret
   ctx.fill()
-  ctx.strokeStyle = '#2f3d22'
+  ctx.strokeStyle = pal.stroke
   ctx.lineWidth = 1.5
   ctx.stroke()
 
@@ -2352,13 +2645,13 @@ function draw(time) {
   let aimX
   let aimY
   if (touchMove.used || touchAim.used) {
-    aimX = player.x + Math.cos(player.turret) * PLAYER_RANGE
-    aimY = player.y + Math.sin(player.turret) * PLAYER_RANGE
+    aimX = player.x + Math.cos(player.turret) * playerRange()
+    aimY = player.y + Math.sin(player.turret) * playerRange()
   } else {
     const aimDx = mouse.x - player.x
     const aimDy = mouse.y - player.y
     const aimLen = Math.hypot(aimDx, aimDy)
-    const shown = Math.min(aimLen, PLAYER_RANGE)
+    const shown = Math.min(aimLen, playerRange())
     aimX = aimLen > 0 ? player.x + (aimDx / aimLen) * shown : player.x
     aimY = aimLen > 0 ? player.y + (aimDy / aimLen) * shown : player.y
   }
@@ -2393,6 +2686,7 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05)
   last = now
   update(dt)
+  updateTrophy(dt)
   draw(now)
   requestAnimationFrame(frame)
 }
@@ -2405,12 +2699,31 @@ const startBtn = document.getElementById('start-btn')
 const helpBtn = document.getElementById('help-btn')
 const helpBackBtn = document.getElementById('help-back')
 const menuBestEl = document.getElementById('menu-best')
+const menuBestTimeEl = document.getElementById('menu-best-time')
+const menuTotalTimeEl = document.getElementById('menu-total-time')
+
+// 把秒数格式化成 "N 秒 / N 分 N 秒 / N 时 N 分"
+function formatDuration(sec) {
+  const s = Math.floor(sec)
+  if (s < 60) return `${s} 秒`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m} 分 ${s % 60} 秒`
+  const h = Math.floor(m / 60)
+  return `${h} 时 ${m % 60} 分`
+}
+
+function updateMenuStats() {
+  if (menuBestEl) menuBestEl.textContent = String(bestLevel)
+  if (menuBestTimeEl) menuBestTimeEl.textContent = bestTime === null ? '--' : formatTime(bestTime)
+  if (menuTotalTimeEl) menuTotalTimeEl.textContent = formatDuration(totalPlayTime)
+}
 
 function startGame() {
   if (started) return
   initAudio()
   sfx('ui')
   started = true
+  hp = maxHp()
   if (menuScreenEl) menuScreenEl.classList.add('hidden')
   if (helpScreenEl) helpScreenEl.classList.add('hidden')
 }
@@ -2428,7 +2741,290 @@ if (helpBackBtn) {
     if (helpScreenEl) helpScreenEl.classList.add('hidden')
   })
 }
-if (menuBestEl) menuBestEl.textContent = String(bestLevel)
+if (menuBestEl) updateMenuStats()
+
+// ---------- 皮肤：主界面换色 / BOSS 掉落 ----------
+const swatchEl = document.getElementById('color-swatch')
+const colorCountEl = document.getElementById('color-count')
+const toastEl = document.getElementById('toast')
+let toastTimer = 0
+
+function updateMenuColor() {
+  if (swatchEl) swatchEl.style.background = tankPalette().body
+  if (colorCountEl) colorCountEl.textContent = `${unlockedSkins.size} / ${SKIN_TOTAL}`
+}
+
+function showToast(text) {
+  if (!toastEl) return
+  toastEl.textContent = text
+  toastEl.classList.remove('hidden')
+  if (toastTimer) clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600)
+}
+
+// 击败 BOSS：随机解锁一种还没有的颜色，并立即换上
+function unlockRandomSkin() {
+  const locked = []
+  for (let i = 0; i < SKIN_TOTAL; i++) if (!unlockedSkins.has(i)) locked.push(i)
+  if (!locked.length) return false
+  const pick = locked[Math.floor(Math.random() * locked.length)]
+  unlockedSkins.add(pick)
+  tankSkin = pick
+  saveSkins()
+  saveSkin()
+  updateMenuColor()
+  showToast(`解锁新坦克颜色！(${unlockedSkins.size}/${SKIN_TOTAL})`)
+  sfx('level')
+  return true
+}
+
+// 主界面：在已解锁颜色之间循环切换
+function cycleSkin() {
+  const list = [...unlockedSkins].sort((a, b) => a - b)
+  if (!list.length) return
+  const idx = list.indexOf(tankSkin)
+  tankSkin = list[(idx + 1) % list.length]
+  saveSkin()
+  updateMenuColor()
+  sfx('ui')
+}
+
+if (swatchEl) swatchEl.addEventListener('click', cycleSkin)
+updateMenuColor()
+
+// ---------- 改装 UI / 配件奖励 ----------
+const upgradeBtns = {
+  range: document.getElementById('up-range'),
+  mag: document.getElementById('up-mag'),
+  speed: document.getElementById('up-speed'),
+  hp: document.getElementById('up-hp'),
+}
+const upgradeLvEls = {
+  range: document.getElementById('up-range-lv'),
+  mag: document.getElementById('up-mag-lv'),
+  speed: document.getElementById('up-speed-lv'),
+  hp: document.getElementById('up-hp-lv'),
+}
+const upgradePartEls = {
+  range: document.getElementById('up-range-parts'),
+  mag: document.getElementById('up-mag-parts'),
+  speed: document.getElementById('up-speed-parts'),
+  hp: document.getElementById('up-hp-parts'),
+}
+const trophyEl = document.getElementById('menu-trophy')
+const toyLayerEl = document.getElementById('trophy-layer')
+
+// ---------- 主界面奖杯：每次进菜单从天上掉下来，可拖动 / 甩飞 ----------
+const TROPHY_SIZE = 46
+const MAX_TOYS = 12
+const TROPHY_GRAVITY = 2200
+let toys = []
+let lastClinkAt = 0
+
+function clink() {
+  const now = performance.now()
+  if (now - lastClinkAt < 60) return
+  lastClinkAt = now
+  sfx('clink')
+}
+
+function clearToys() {
+  for (const t of toys) {
+    if (t.el && t.el.remove) t.el.remove()
+  }
+  toys = []
+}
+
+function bindToy(t) {
+  const el = t.el
+  el.addEventListener('pointerdown', (e) => {
+    t.dragging = true
+    t.pointer = e.pointerId
+    t.grabX = e.clientX - t.x
+    t.grabY = e.clientY - t.y
+    t.lastT = performance.now()
+    t.lastVx = 0
+    t.lastVy = 0
+    t.vx = 0
+    t.vy = 0
+    try {
+      el.setPointerCapture(e.pointerId)
+    } catch {
+      /* 忽略 */
+    }
+    el.classList.add('dragging')
+    e.preventDefault()
+  })
+  el.addEventListener('pointermove', (e) => {
+    if (!t.dragging || e.pointerId !== t.pointer) return
+    const now = performance.now()
+    const dt = Math.max(0.008, (now - t.lastT) / 1000)
+    const nx = e.clientX - t.grabX
+    const ny = e.clientY - t.grabY
+    t.lastVx = (nx - t.x) / dt
+    t.lastVy = (ny - t.y) / dt
+    t.lastT = now
+    t.x = nx
+    t.y = ny
+    t.rot += t.lastVx * dt * 0.25
+    el.style.transform = `translate(${t.x}px, ${t.y}px) rotate(${t.rot}deg)`
+  })
+  const release = (e) => {
+    if (!t.dragging) return
+    if (e && e.pointerId !== t.pointer) return
+    t.dragging = false
+    t.pointer = null
+    const cap = 1600
+    t.vx = Math.max(-cap, Math.min(cap, t.lastVx))
+    t.vy = Math.max(-cap, Math.min(cap, t.lastVy))
+    t.vr = Math.max(-720, Math.min(720, t.lastVx * 0.3))
+    el.classList.remove('dragging')
+    if (Math.hypot(t.vx, t.vy) > 520) sfx('discard')
+  }
+  el.addEventListener('pointerup', release)
+  el.addEventListener('pointercancel', release)
+  el.addEventListener('lostpointercapture', release)
+}
+
+// 每次进入主菜单：清空后让所有奖杯（最多 12 个）从天而降
+function spawnToys() {
+  clearToys()
+  if (!toyLayerEl) return
+  const n = Math.min(trophies, MAX_TOYS)
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement('div')
+    el.className = 'trophy-toy'
+    el.innerHTML = '<span>🏆</span>'
+    if (i === 0 && trophies > 1) {
+      const badge = document.createElement('span')
+      badge.className = 'trophy-count'
+      badge.textContent = `×${trophies}`
+      el.appendChild(badge)
+    }
+    toyLayerEl.appendChild(el)
+    const t = {
+      el,
+      x: 20 + Math.random() * Math.max(0, innerWidth - TROPHY_SIZE - 40),
+      y: -TROPHY_SIZE - 40 - i * 46 - Math.random() * 140,
+      vx: (Math.random() - 0.5) * 70,
+      vy: 0,
+      rot: (Math.random() - 0.5) * 40,
+      vr: (Math.random() - 0.5) * 180,
+      dragging: false,
+      pointer: null,
+      grabX: 0,
+      grabY: 0,
+      lastT: 0,
+      lastVx: 0,
+      lastVy: 0,
+    }
+    bindToy(t)
+    el.style.transform = `translate(${t.x}px, ${t.y}px) rotate(${t.rot}deg)`
+    toys.push(t)
+  }
+}
+
+// 物理：重力下落 + 落地/撞墙弹跳（带清脆音效）
+function updateTrophy(dt) {
+  if (!toys.length) return
+  if (menuScreenEl && menuScreenEl.classList.contains('hidden')) return
+  const floorY = Math.max(6, innerHeight - TROPHY_SIZE - 6)
+  const maxX = Math.max(6, innerWidth - TROPHY_SIZE - 6)
+  for (const t of toys) {
+    if (t.dragging) continue
+    t.vy += TROPHY_GRAVITY * dt
+    t.x += t.vx * dt
+    t.y += t.vy * dt
+    t.rot += t.vr * dt
+
+    if (t.x < 6) {
+      t.x = 6
+      if (t.vx < 0) {
+        if (Math.abs(t.vx) > 260) clink()
+        t.vx = -t.vx * 0.45
+      }
+    } else if (t.x > maxX) {
+      t.x = maxX
+      if (t.vx > 0) {
+        if (Math.abs(t.vx) > 260) clink()
+        t.vx = -t.vx * 0.45
+      }
+    }
+
+    if (t.y > floorY) {
+      t.y = floorY
+      if (Math.abs(t.vy) > 220) {
+        clink()
+        t.vy = -Math.abs(t.vy) * 0.38
+        t.vx *= 0.8
+      } else {
+        t.vy = 0
+        t.vx *= Math.exp(-6 * dt)
+        t.vr *= Math.exp(-6 * dt)
+      }
+    }
+    t.el.style.transform = `translate(${t.x}px, ${t.y}px) rotate(${t.rot}deg)`
+  }
+}
+
+// 窗口尺寸变化时把奖杯收回屏幕内
+addEventListener('resize', () => {
+  for (const t of toys) {
+    t.x = Math.max(6, Math.min(t.x, Math.max(6, innerWidth - TROPHY_SIZE - 6)))
+    t.y = Math.min(t.y, Math.max(6, innerHeight - TROPHY_SIZE - 6))
+    t.el.style.transform = `translate(${t.x}px, ${t.y}px) rotate(${t.rot}deg)`
+  }
+})
+
+function updateUpgradeUI() {
+  for (const k of PART_TRACKS) {
+    const lv = upgrades[k]
+    const lvEl = upgradeLvEls[k]
+    if (lvEl) lvEl.textContent = lv >= UPGRADE_MAX ? 'MAX' : `Lv.${lv}`
+    const pEl = upgradePartEls[k]
+    if (pEl) pEl.textContent = `配件 ×${parts[k]}`
+    const btn = upgradeBtns[k]
+    if (btn) btn.disabled = parts[k] < 1 || lv >= UPGRADE_MAX
+  }
+  if (trophyEl) trophyEl.textContent = String(trophies)
+}
+
+// 花 1 个配件升 1 级
+function buyUpgrade(k) {
+  if (!PART_TRACKS.includes(k)) return
+  if (upgrades[k] >= UPGRADE_MAX || parts[k] < 1) return
+  parts[k]--
+  upgrades[k]++
+  saveProgress()
+  updateUpgradeUI()
+  sfx('ui')
+}
+
+for (const k of PART_TRACKS) {
+  const btn = upgradeBtns[k]
+  if (btn) btn.addEventListener('click', () => buyUpgrade(k))
+}
+updateUpgradeUI()
+spawnToys()
+
+// 击败 BOSS 掉落的随机配件
+function grantRandomPart() {
+  const k = PART_TRACKS[Math.floor(Math.random() * PART_TRACKS.length)]
+  parts[k]++
+  saveProgress()
+  updateUpgradeUI()
+  showToast(`获得${PART_NAMES[k]}配件！可在主菜单改装`)
+  sfx('part')
+}
+
+// 666 / 888 种子通关 BOSS：成就奖杯
+function awardTrophy() {
+  trophies++
+  saveProgress()
+  updateUpgradeUI()
+  showToast('🏆 获得成就奖杯！')
+  sfx('trophy')
+}
 
 newLevel()
 requestAnimationFrame(frame)

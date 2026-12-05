@@ -34,7 +34,7 @@
   canvas {
     display: block;
     max-width: calc(100vw - 340px);
-    max-height: calc(100vh - 104px);
+    max-height: calc(100vh - 168px);
     border-radius: 14px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
     cursor: crosshair;
@@ -69,6 +69,7 @@
     color: #8fd0ff;
   }
   .death-sub { font-size: 13px; color: #9fb0c2; }
+  .death-quote { font-size: 14px; color: #ffcd5a; letter-spacing: 1px; font-weight: 600; }
   .pause-actions { display: flex; gap: 12px; }
   .restart {
     padding: 9px 30px;
@@ -225,6 +226,33 @@
   .pc-hearts { font-size: 28px; letter-spacing: 5px; line-height: 1; color: #ff6b6b; }
   .pc-ammo { font-size: 24px; font-weight: 700; color: #ffcf7a; }
   .pc-time { font-size: 20px; font-weight: 600; color: #8fd0ff; }
+  /* 端游：地图下方的道具栏 */
+  .pc-items {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding-top: 12px;
+    user-select: none;
+  }
+  .pc-items-title { font-size: 11px; letter-spacing: 0.12em; color: #8fa4b8; margin-right: 4px; }
+  .pc-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 96px;
+    padding: 9px 15px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(18, 22, 29, 0.88);
+    color: #eaf2fa;
+    font: 600 16px/1 "Microsoft YaHei", system-ui, sans-serif;
+    cursor: pointer;
+    transition: background 0.1s, transform 0.06s, border-color 0.1s;
+  }
+  .pc-item:hover { background: rgba(40, 48, 60, 0.92); }
+  .pc-item:active { transform: scale(0.97); }
+  .pc-item kbd { flex: none; font-size: 11px; }
 
   /* ---------- 主界面 / 游戏说明 ---------- */
   .menu-screen, .help-screen {
@@ -258,6 +286,8 @@
   .menu-sub { margin: 0; color: #8fa4b8; font-size: 13px; letter-spacing: 3px; }
   .menu-best { margin: 0; color: #93a6ba; font-size: 13px; }
   .menu-best b { color: #ffcd5a; font-size: 18px; font-weight: 700; }
+  .menu-total { margin: 0; color: #93a6ba; font-size: 12px; }
+  .menu-total b { color: #8fd0ff; font-weight: 600; }
   .menu-actions { display: flex; flex-direction: column; gap: 12px; width: 240px; margin-top: 8px; }
   .menu-btn {
     padding: 13px 18px;
@@ -274,6 +304,107 @@
   .menu-btn.primary { background: #ffcd5a; color: #1a1f27; border-color: transparent; }
   .menu-btn.primary:hover { background: #ffd97a; }
   .menu-btn.small { padding: 7px 16px; font-size: 13px; }
+  /* 主界面换色 */
+  .menu-color { display: flex; align-items: center; gap: 10px; }
+  .menu-color-label { font-size: 12px; color: #8fa4b8; letter-spacing: 1px; }
+  .color-swatch {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    background: #7fae4f;
+    cursor: pointer;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    transition: transform 0.08s;
+  }
+  .color-swatch:active { transform: scale(0.9); }
+  .menu-color-count { font-size: 11px; color: #6d7f92; letter-spacing: 1px; }
+  /* 主界面：坦克改装 */
+  .menu-upgrades { width: min(460px, 90vw); display: flex; flex-direction: column; gap: 6px; }
+  .menu-upgrades-title { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #8fa4b8; letter-spacing: 1px; }
+  .menu-trophy { color: #ffcd5a; }
+  .menu-trophy b { color: #ffcd5a; font-weight: 700; }
+  .upgrade-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .upgrade {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 7px 4px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #dfe6ee;
+    cursor: pointer;
+    font: 600 12px "Microsoft YaHei", system-ui, sans-serif;
+    transition: background 0.1s, transform 0.06s;
+  }
+  .upgrade:hover { background: rgba(255, 255, 255, 0.12); }
+  .upgrade:active { transform: scale(0.96); }
+  .upgrade:disabled { opacity: 0.45; cursor: default; }
+  .upgrade-name { font-size: 12px; color: #c6d1dd; }
+  .upgrade-lv { font-size: 13px; color: #ffcd5a; }
+  .upgrade-parts { font-size: 10px; color: #8fa4b8; }
+  /* 可拖动 / 甩动的奖杯 */
+  .trophy-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 205;
+    pointer-events: none;
+  }
+  .trophy-toy {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 46px;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 36px;
+    line-height: 1;
+    cursor: grab;
+    pointer-events: auto;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: none;
+    filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.5));
+    will-change: transform;
+  }
+  .trophy-toy.dragging { cursor: grabbing; }
+  .trophy-count {
+    position: absolute;
+    right: -6px;
+    bottom: -4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 205, 90, 0.5);
+    background: rgba(18, 22, 29, 0.85);
+    color: #ffcd5a;
+    font: 700 11px/1.2 "Microsoft YaHei", sans-serif;
+  }
+  @media (max-width: 480px) {
+    .upgrade-grid { grid-template-columns: 1fr 1fr; }
+  }
+  /* 游戏内提示 */
+  .toast {
+    position: fixed;
+    left: 50%;
+    top: 16%;
+    transform: translateX(-50%);
+    z-index: 220;
+    padding: 9px 20px;
+    border-radius: 999px;
+    background: rgba(18, 22, 29, 0.94);
+    border: 1px solid rgba(255, 205, 90, 0.6);
+    color: #ffe6a8;
+    font: 600 13px/1.2 "Microsoft YaHei", sans-serif;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .toast.hidden { display: none; }
   .help-card {
     display: flex;
     flex-direction: column;
@@ -346,6 +477,7 @@
     .app { padding: 0; align-items: flex-start; }
     .panel { display: none; }
     .pc-hud { display: none; }
+    .pc-items { display: none; }
     /* 地图放大：顶到顶部，底部给关卡记录/血量/弹夹/计时留出高度，避免重叠 */
     canvas { max-width: calc(100vw - 150px); max-height: calc(100vh - 66px); touch-action: none; }
     .m-side {
@@ -565,7 +697,11 @@
       <div class="death-screen hidden" id="death-screen">
         <div class="death-title">坦克被击毁</div>
         <div class="death-sub" id="death-level">到达第 1 关</div>
-        <button class="restart" id="restart" type="button">重来</button>
+        <div class="death-quote">这里不是你的终点，继续吧！</div>
+        <div class="pause-actions">
+          <button class="restart" id="restart" type="button">重来</button>
+          <button class="restart ghost" id="menu-from-death" type="button">主菜单</button>
+        </div>
       </div>
       <div class="pause-screen hidden" id="pause-screen">
         <div class="pause-title">已暂停</div>
@@ -573,6 +709,7 @@
         <div class="pause-actions">
           <button class="restart" id="resume" type="button">继续游戏</button>
           <button class="restart ghost" id="restart-run" type="button">重来</button>
+          <button class="restart ghost" id="menu-from-pause" type="button">主菜单</button>
         </div>
       </div>
       <!-- 端游：地图下方的醒目状态栏 -->
@@ -581,9 +718,16 @@
         <div class="pc-stat"><span class="pc-label">弹夹</span><span class="pc-ammo" id="pc-ammo">5 / 5</span></div>
         <div class="pc-stat"><span class="pc-label">用时</span><span class="pc-time" id="pc-time">0.0s</span></div>
       </div>
+      <!-- 端游：地图下方的道具栏 -->
+      <div class="pc-items">
+        <span class="pc-items-title">道具栏</span>
+        <button class="pc-item" id="pc-slot-e" type="button"><kbd>E</kbd><span class="pc-item-name" id="pc-slot-e-name">空</span></button>
+        <button class="pc-item" id="pc-slot-d" type="button"><kbd>D</kbd><span class="pc-item-name" id="pc-slot-d-name">空</span></button>
+        <button class="pc-item" id="pc-slot-c" type="button"><kbd>C</kbd><span class="pc-item-name" id="pc-slot-c-name">空</span></button>
+      </div>
     </div>
     <aside class="panel">
-      <h1>坦克闯关 · 射击版 <span class="ver">0.19</span></h1>
+      <h1>坦克闯关 · 射击版 <span class="ver">0.27</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -614,15 +758,6 @@
           <div class="row"><span><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用道具</span><span>对应三个道具格</span></div>
           <div class="row"><span><kbd>L</kbd> 暂停游戏</span><span>继续 / 重来</span></div>
           <div class="row"><span>走进金色终点</span><span>自动进入下一关</span></div>
-        </div>
-      </section>
-
-      <section>
-        <h2>道具栏</h2>
-        <div class="ctrl">
-          <div class="row"><span><kbd>E</kbd> <span id="slot-e">空</span></span><span>第一格</span></div>
-          <div class="row"><span><kbd>D</kbd> <span id="slot-d">空</span></span><span>第二格</span></div>
-          <div class="row"><span><kbd>C</kbd> <span id="slot-c">空</span></span><span>第三格</span></div>
         </div>
       </section>
 
@@ -720,7 +855,7 @@
       <span class="m-hp" id="m-hp">♥♥♥</span>
       <span class="m-ammo" id="m-ammo">5 / 5</span>
       <span class="m-time" id="m-time">⏱ 0.0s</span>
-      <span class="m-ver">0.19</span>
+      <span class="m-ver">0.27</span>
     </div>
   </div>
 
@@ -732,17 +867,56 @@
 
   <div class="rotate-hint">请横屏游玩</div>
 
+  <!-- 游戏内提示（如解锁新颜色） -->
+  <div class="toast hidden" id="toast"></div>
+
   <!-- 主界面 -->
   <div class="menu-screen" id="menu-screen">
     <div class="menu-card">
       <h1 class="menu-title">坦克闯关</h1>
       <p class="menu-sub">随机迷宫 · 射击 · 道具 · BOSS</p>
-      <p class="menu-best">最高纪录：<b id="menu-best">1</b> 关</p>
+      <p class="menu-best">最高纪录：<b id="menu-best">1</b> 关 · 最短用时 <b id="menu-best-time">--</b></p>
+      <p class="menu-total">游玩总时间：<b id="menu-total-time">0 秒</b></p>
+      <div class="menu-color">
+        <span class="menu-color-label">坦克颜色</span>
+        <button class="color-swatch" id="color-swatch" type="button" aria-label="切换坦克颜色"></button>
+        <span class="menu-color-count" id="color-count">1 / 64</span>
+      </div>
+      <div class="menu-upgrades">
+        <div class="menu-upgrades-title">
+          <span>坦克改装</span>
+          <span class="menu-trophy">🏆 ×<b id="menu-trophy">0</b></span>
+        </div>
+        <div class="upgrade-grid">
+          <button class="upgrade" id="up-range" type="button">
+            <span class="upgrade-name">射程</span>
+            <span class="upgrade-lv" id="up-range-lv">Lv.0</span>
+            <span class="upgrade-parts" id="up-range-parts">配件 ×0</span>
+          </button>
+          <button class="upgrade" id="up-mag" type="button">
+            <span class="upgrade-name">弹夹</span>
+            <span class="upgrade-lv" id="up-mag-lv">Lv.0</span>
+            <span class="upgrade-parts" id="up-mag-parts">配件 ×0</span>
+          </button>
+          <button class="upgrade" id="up-speed" type="button">
+            <span class="upgrade-name">移速</span>
+            <span class="upgrade-lv" id="up-speed-lv">Lv.0</span>
+            <span class="upgrade-parts" id="up-speed-parts">配件 ×0</span>
+          </button>
+          <button class="upgrade" id="up-hp" type="button">
+            <span class="upgrade-name">血量</span>
+            <span class="upgrade-lv" id="up-hp-lv">Lv.0</span>
+            <span class="upgrade-parts" id="up-hp-parts">配件 ×0</span>
+          </button>
+        </div>
+      </div>
       <div class="menu-actions">
         <button class="menu-btn primary" id="start-btn" type="button">开始游戏</button>
         <button class="menu-btn" id="help-btn" type="button">游戏说明</button>
       </div>
     </div>
+    <!-- 奖杯从天而降的图层 -->
+    <div class="trophy-layer" id="trophy-layer"></div>
   </div>
 
   <!-- 游戏说明 -->
@@ -759,8 +933,11 @@
           <ul class="rule-list">
             <li>生命值最多 3 点，<b>跨关保留</b>；只有死亡后重来才会回满。</li>
             <li>掉进坑里会直接死亡；生命归零同样结束本局。</li>
-            <li>最高关卡纪录会自动保存在本机。</li>
-            <li>每 5 关出现一次 BOSS。</li>
+            <li>每关都有计时，进入下一关后自动累计；主界面会显示累计游玩总时间与最高纪录的最短通关用时。</li>
+            <li>最高关卡纪录会自动保存在本机，主界面与游戏内都会显示。</li>
+            <li>每 5 关出现一次 BOSS；进入下一关时，出生房间不会刷新怪物。</li>
+            <li>每关的随机种子号决定地图布局（同一号码地图相同），但怪物、掉落与皮肤不受种子影响。</li>
+            <li>死亡界面会显示本局到达的关卡与一句鼓励语，可重新开始或返回主菜单。</li>
           </ul>
         </section>
 
@@ -773,8 +950,8 @@
                 <li><kbd>W</kbd> 前进　<kbd>S</kbd> 后退，车头朝鼠标方向</li>
                 <li>鼠标左键按住射击（射程 7 格）</li>
                 <li><kbd>R</kbd> 换弹（1.5 秒，打空自动换弹）</li>
-                <li><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用三个道具格</li>
-                <li><kbd>L</kbd> 暂停游戏</li>
+                <li><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用三个道具格（道具栏在地图下方，可直接点击）</li>
+                <li><kbd>L</kbd> 暂停游戏，暂停与死亡界面都可返回主菜单</li>
               </ul>
             </div>
             <div>
@@ -783,9 +960,9 @@
                 <li>左侧摇杆：移动并控制车体朝向</li>
                 <li>右侧瞄准摇杆：按住拖动调整炮筒方向，松手发射一颗子弹</li>
                 <li>车体与炮筒独立，可边跑边往任意方向打</li>
-                <li>三个道具键：点按使用，向左滑动丢弃</li>
+                <li>三个道具键竖排在右下角：点按使用，向左滑动丢弃</li>
                 <li>方向类技能（闪现 / 重炮 / 推箱 / 激光）：点技能键选中后，拖动右摇杆瞄准，松手释放</li>
-                <li>顶部「暂停」：继续游戏或重来</li>
+                <li>顶部显示关卡纪录与用时；「暂停」中可继续、重来或返回主菜单</li>
               </ul>
             </div>
           </div>
@@ -834,12 +1011,18 @@
             <li>炸弹放置 2 秒后爆炸：普通炸弹覆盖 3×3 并留下坑，十炸弹为十字 3 格且不留坑。</li>
             <li>推箱可推入坑中填路；推箱道具在面前一格生成推箱，面前是坑时直接填坑。</li>
             <li>子弹会被墙和箱子挡住；子弹射程 7 格。</li>
+            <li>击败 BOSS 有 25% 概率掉落一种随机颜色的坦克皮肤（共 64 色），可在主界面点击颜色圆点切换。</li>
+            <li>BOSS 关若种子号为顺子（如 123、321），击杀 BOSS 必定掉落一个随机配件；配件可在主界面「坦克改装」中升级射程 / 弹夹 / 移速 / 血量。</li>
+            <li>改装每项最高 10 级：射程每级 +0.5 格、弹夹每级 +1 发、移速每级 +6%、血量每级 +1 点。</li>
+            <li>种子号含连续 666 或 888 的 BOSS 关，击杀 BOSS 额外获得成就奖杯 🏆。</li>
+            <li>拥有的奖杯会在每次进入主菜单时从天上落下并发出清脆碰撞声，可用鼠标或手指拖动、甩飞。</li>
+            <li>游戏内的开火、命中、受伤、换弹、技能、拾取、开门、奖杯与配件等交互都有音效。</li>
           </ul>
         </section>
       </div>
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=0.19"></script>
+  <script type="module" src="./game.js?v=0.27"></script>
 </body>
 </html>
