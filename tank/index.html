@@ -34,7 +34,7 @@
   canvas {
     display: block;
     max-width: calc(100vw - 340px);
-    max-height: calc(100vh - 48px);
+    max-height: calc(100vh - 104px);
     border-radius: 14px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
     cursor: crosshair;
@@ -210,6 +210,22 @@
   .sw-boss { background: #7d2f46; border-radius: 50%; border-color: #d3577a; }
   .note { color: #8394a6; font-size: 12px; line-height: 1.6; }
 
+  /* 端游：地图下方的状态栏 */
+  .pc-hud {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 38px;
+    padding: 10px 0 0;
+    line-height: 1.2;
+    user-select: none;
+  }
+  .pc-stat { display: flex; align-items: baseline; gap: 8px; }
+  .pc-label { font-size: 11px; letter-spacing: 0.12em; color: #8fa4b8; }
+  .pc-hearts { font-size: 28px; letter-spacing: 5px; line-height: 1; color: #ff6b6b; }
+  .pc-ammo { font-size: 24px; font-weight: 700; color: #ffcf7a; }
+  .pc-time { font-size: 20px; font-weight: 600; color: #8fd0ff; }
+
   /* ---------- 主界面 / 游戏说明 ---------- */
   .menu-screen, .help-screen {
     position: fixed;
@@ -329,6 +345,7 @@
     body { overflow: hidden; touch-action: manipulation; overscroll-behavior: none; align-items: flex-start; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .app { padding: 0; align-items: flex-start; }
     .panel { display: none; }
+    .pc-hud { display: none; }
     /* 地图放大：顶到顶部，底部给关卡记录/血量/弹夹/计时留出高度，避免重叠 */
     canvas { max-width: calc(100vw - 150px); max-height: calc(100vh - 66px); touch-action: none; }
     .m-side {
@@ -558,9 +575,15 @@
           <button class="restart ghost" id="restart-run" type="button">重来</button>
         </div>
       </div>
+      <!-- 端游：地图下方的醒目状态栏 -->
+      <div class="pc-hud">
+        <div class="pc-stat"><span class="pc-label">生命</span><span class="pc-hearts" id="pc-hp">♥♥♥</span></div>
+        <div class="pc-stat"><span class="pc-label">弹夹</span><span class="pc-ammo" id="pc-ammo">5 / 5</span></div>
+        <div class="pc-stat"><span class="pc-label">用时</span><span class="pc-time" id="pc-time">0.0s</span></div>
+      </div>
     </div>
     <aside class="panel">
-      <h1>坦克闯关 · 射击版 <span class="ver">0.14</span></h1>
+      <h1>坦克闯关 · 射击版 <span class="ver">0.19</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -618,8 +641,8 @@
           <li><i class="sw sw-melee"></i>近战小怪（重叠过半即死）</li>
           <li><i class="sw sw-ranged"></i>远程小怪（4 格内射击）</li>
           <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑）</li>
-          <li><i class="sw sw-medkit"></i>医疗箱（+1 生命）</li>
-          <li><i class="sw sw-dash"></i>位移（冲刺 3 格，可过坑）</li>
+          <li><i class="sw sw-medkit"></i>医疗箱（回满生命）</li>
+          <li><i class="sw sw-dash"></i>闪现（瞬移 3 格，可穿墙）</li>
           <li><i class="sw sw-cannon"></i>重炮（摧毁墙 / 门 / 推箱）</li>
           <li><i class="sw sw-crate-item"></i>推箱道具（面前生成推箱）</li>
           <li><i class="sw sw-bomb"></i>炸弹（3×3，炸后留坑）</li>
@@ -656,7 +679,7 @@
     <div class="m-title">道具</div>
     <ul class="m-legend">
       <li><i class="sw sw-medkit"></i>医疗箱</li>
-      <li><i class="sw sw-dash"></i>位移</li>
+      <li><i class="sw sw-dash"></i>闪现</li>
       <li><i class="sw sw-cannon"></i>重炮</li>
       <li><i class="sw sw-crate-item"></i>推箱道具</li>
       <li><i class="sw sw-bomb"></i>炸弹</li>
@@ -697,7 +720,7 @@
       <span class="m-hp" id="m-hp">♥♥♥</span>
       <span class="m-ammo" id="m-ammo">5 / 5</span>
       <span class="m-time" id="m-time">⏱ 0.0s</span>
-      <span class="m-ver">0.14</span>
+      <span class="m-ver">0.19</span>
     </div>
   </div>
 
@@ -758,10 +781,10 @@
               <h4>手机</h4>
               <ul class="rule-list">
                 <li>左侧摇杆：移动并控制车体朝向</li>
-                <li>右侧瞄准摇杆：按住拖动控制炮筒方向，同时自动连续射击，松开停止</li>
+                <li>右侧瞄准摇杆：按住拖动调整炮筒方向，松手发射一颗子弹</li>
                 <li>车体与炮筒独立，可边跑边往任意方向打</li>
                 <li>三个道具键：点按使用，向左滑动丢弃</li>
-                <li>方向类技能（位移 / 重炮 / 推箱 / 激光）：点技能键选中后，拖动右摇杆瞄准，松手释放</li>
+                <li>方向类技能（闪现 / 重炮 / 推箱 / 激光）：点技能键选中后，拖动右摇杆瞄准，松手释放</li>
                 <li>顶部「暂停」：继续游戏或重来</li>
               </ul>
             </div>
@@ -789,8 +812,8 @@
         <section>
           <h3>道具图例</h3>
           <ul class="help-grid">
-            <li><i class="sw sw-medkit"></i>医疗箱（+1 生命）</li>
-            <li><i class="sw sw-dash"></i>位移（冲刺 3 格，可过坑）</li>
+            <li><i class="sw sw-medkit"></i>医疗箱（回满生命）</li>
+            <li><i class="sw sw-dash"></i>闪现（瞬移 3 格，可穿墙）</li>
             <li><i class="sw sw-cannon"></i>重炮（摧毁墙 / 门 / 推箱）</li>
             <li><i class="sw sw-crate-item"></i>推箱道具（面前生成推箱）</li>
             <li><i class="sw sw-bomb"></i>炸弹（3×3，炸后留坑）</li>
@@ -817,6 +840,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=0.14"></script>
+  <script type="module" src="./game.js?v=0.19"></script>
 </body>
 </html>

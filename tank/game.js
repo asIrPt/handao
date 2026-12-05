@@ -21,10 +21,10 @@ const RANGED_SPEED = 64
 const RANGED_RANGE = TILE * 4
 const BOSS_ALERT_RANGE = TILE * 6
 const PLAYER_RANGE = TILE * 7
-const DASH_DISTANCE = TILE * 3
+const BLINK_DISTANCE = TILE * 3
 const ITEM_NAMES = {
   [T.MEDKIT]: '医疗箱',
-  [T.DASH]: '位移',
+  [T.DASH]: '闪现',
   [T.CANNON]: '重炮',
   [T.CRATE_ITEM]: '推箱',
   [T.BOMB]: '炸弹',
@@ -35,7 +35,7 @@ const ITEM_NAMES = {
 }
 const ITEM_STYLE = {
   [T.MEDKIT]: { bg: '#e8fff2', fg: '#e05555', glyph: '医' },
-  [T.DASH]: { bg: '#1f5d78', fg: '#8fe3ff', glyph: '冲' },
+  [T.DASH]: { bg: '#1f5d78', fg: '#8fe3ff', glyph: '闪' },
   [T.CANNON]: { bg: '#7a4a1f', fg: '#ffcf8a', glyph: '炮' },
   [T.CRATE_ITEM]: { bg: '#46566b', fg: '#cfe0f5', glyph: '箱' },
   [T.BOMB]: { bg: '#3a2a2a', fg: '#ff9a6a', glyph: '炸' },
@@ -43,6 +43,181 @@ const ITEM_STYLE = {
   [T.GRAVITY]: { bg: '#3a2a5a', fg: '#c9a6ff', glyph: '引' },
   [T.AMMO]: { bg: '#5a4a1f', fg: '#ffe28a', glyph: '弹' },
   [T.LASER]: { bg: '#5a1f2a', fg: '#ff8a9a', glyph: '光' },
+}
+
+// ---------- 音效（Web Audio 实时合成，无需外部音频文件） ----------
+let audioCtx = null
+let noiseBuf = null
+
+// 首次用户操作时初始化 / 恢复音频上下文
+function initAudio() {
+  if (!audioCtx) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (!AC) return
+      audioCtx = new AC()
+      const len = Math.floor(audioCtx.sampleRate * 0.7)
+      noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate)
+      const data = noiseBuf.getChannelData(0)
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1
+    } catch {
+      audioCtx = null
+    }
+    return
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {})
+}
+
+// 单个音调：频率可滑动
+function sfxTone(type, from, to, dur, vol, delay = 0) {
+  if (!audioCtx) return
+  const t0 = audioCtx.currentTime + delay
+  const osc = audioCtx.createOscillator()
+  const g = audioCtx.createGain()
+  osc.type = type
+  osc.frequency.setValueAtTime(Math.max(20, from), t0)
+  if (to !== from) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t0 + dur)
+  g.gain.setValueAtTime(0.0001, t0)
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.006)
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+  osc.connect(g).connect(audioCtx.destination)
+  osc.start(t0)
+  osc.stop(t0 + dur + 0.03)
+}
+
+// 噪声：用于爆炸、滑动、闪现等
+function sfxNoise(dur, vol, from, to, delay = 0) {
+  if (!audioCtx || !noiseBuf) return
+  const t0 = audioCtx.currentTime + delay
+  const src = audioCtx.createBufferSource()
+  src.buffer = noiseBuf
+  const f = audioCtx.createBiquadFilter()
+  f.type = 'lowpass'
+  f.frequency.setValueAtTime(Math.max(20, from), t0)
+  f.frequency.exponentialRampToValueAtTime(Math.max(20, to), t0 + dur)
+  const g = audioCtx.createGain()
+  g.gain.setValueAtTime(0.0001, t0)
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.005)
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+  src.connect(f).connect(g).connect(audioCtx.destination)
+  src.start(t0)
+  src.stop(t0 + dur + 0.03)
+}
+
+// 统一音效入口
+function sfx(name) {
+  if (!audioCtx) return
+  switch (name) {
+    case 'shoot':
+      sfxTone('square', 720, 260, 0.07, 0.09)
+      sfxNoise(0.05, 0.05, 2600, 800)
+      break
+    case 'hit':
+      sfxTone('square', 1400, 700, 0.05, 0.08)
+      break
+    case 'hurt':
+      sfxTone('sawtooth', 260, 70, 0.28, 0.22)
+      sfxNoise(0.18, 0.12, 900, 200)
+      break
+    case 'push':
+      sfxNoise(0.14, 0.12, 240, 90)
+      sfxTone('sine', 120, 70, 0.12, 0.08)
+      break
+    case 'medkit':
+      sfxTone('sine', 660, 990, 0.12, 0.12)
+      sfxTone('sine', 990, 1320, 0.18, 0.1, 0.1)
+      break
+    case 'blink':
+      sfxTone('sine', 380, 1500, 0.16, 0.2)
+      sfxTone('square', 1400, 320, 0.12, 0.09, 0.02)
+      sfxNoise(0.22, 0.14, 4200, 600)
+      break
+    case 'cannon':
+      sfxNoise(0.32, 0.3, 1200, 120)
+      sfxTone('sine', 160, 45, 0.3, 0.25)
+      break
+    case 'crate':
+      sfxNoise(0.12, 0.14, 500, 150)
+      sfxTone('sine', 220, 120, 0.1, 0.1)
+      break
+    case 'bomb':
+      sfxNoise(0.6, 0.5, 1600, 50)
+      sfxTone('sine', 130, 30, 0.5, 0.45)
+      sfxTone('sawtooth', 80, 30, 0.35, 0.2, 0.02)
+      break
+    case 'gravity':
+      sfxTone('sawtooth', 200, 900, 0.3, 0.1)
+      sfxNoise(0.3, 0.08, 400, 2000)
+      break
+    case 'ammo':
+      sfxTone('square', 520, 780, 0.07, 0.1)
+      sfxTone('square', 780, 1100, 0.09, 0.08, 0.08)
+      break
+    case 'laser':
+      sfxTone('sawtooth', 1600, 240, 0.3, 0.16)
+      sfxNoise(0.25, 0.1, 5000, 900)
+      break
+    case 'impact':
+      sfxTone('square', 900, 500, 0.04, 0.06)
+      break
+    case 'impactBox':
+      sfxNoise(0.1, 0.14, 900, 200)
+      sfxTone('sine', 180, 100, 0.08, 0.08)
+      break
+    case 'heavyHit':
+      sfxNoise(0.25, 0.25, 1000, 100)
+      sfxTone('sine', 140, 50, 0.22, 0.18)
+      break
+    case 'kill':
+      sfxNoise(0.18, 0.18, 1200, 150)
+      sfxTone('square', 500, 120, 0.16, 0.1)
+      break
+    case 'death':
+      sfxTone('sawtooth', 300, 40, 0.9, 0.3)
+      sfxNoise(0.7, 0.25, 1200, 60)
+      break
+    case 'pickup':
+      sfxTone('sine', 780, 1180, 0.09, 0.12)
+      sfxTone('sine', 1180, 1480, 0.09, 0.1, 0.07)
+      break
+    case 'discard':
+      sfxNoise(0.18, 0.1, 1500, 300)
+      sfxTone('sine', 600, 200, 0.14, 0.07)
+      break
+    case 'door':
+      sfxNoise(0.3, 0.16, 300, 900)
+      sfxTone('sawtooth', 110, 220, 0.3, 0.1)
+      break
+    case 'level':
+      sfxTone('sine', 523, 523, 0.12, 0.12)
+      sfxTone('sine', 659, 659, 0.12, 0.12, 0.1)
+      sfxTone('sine', 784, 784, 0.2, 0.12, 0.2)
+      break
+    case 'enemyshot':
+      sfxTone('square', 420, 180, 0.08, 0.05)
+      break
+    case 'bosscharge':
+      sfxTone('sawtooth', 120, 900, 0.75, 0.09)
+      break
+    case 'bosslaser':
+      sfxTone('sawtooth', 900, 120, 0.5, 0.22)
+      sfxNoise(0.4, 0.18, 3000, 300)
+      break
+    case 'reload':
+      sfxNoise(0.05, 0.1, 1200, 600)
+      sfxTone('square', 300, 260, 0.05, 0.06)
+      break
+    case 'reloadDone':
+      sfxTone('square', 320, 520, 0.08, 0.08)
+      sfxNoise(0.06, 0.08, 1500, 700, 0.04)
+      break
+    case 'empty':
+      sfxTone('square', 200, 140, 0.05, 0.08)
+      break
+    case 'ui':
+      sfxTone('sine', 620, 760, 0.06, 0.07)
+      break
+  }
 }
 
 const canvas = document.getElementById('game')
@@ -70,6 +245,9 @@ const slotEls = [
 const mobileHpEl = document.getElementById('m-hp')
 const mobileAmmoEl = document.getElementById('m-ammo')
 const timeEl = document.getElementById('time')
+const pcHpEl = document.getElementById('pc-hp')
+const pcAmmoEl = document.getElementById('pc-ammo')
+const pcTimeEl = document.getElementById('pc-time')
 const mobileTimeEl = document.getElementById('m-time')
 const mobileLevelEl = document.getElementById('m-level')
 const mobileRunRecordEl = document.getElementById('m-run-record')
@@ -284,6 +462,7 @@ function updateHud() {
   })()
   if (hpEl) hpEl.textContent = hearts
   if (mobileHpEl) mobileHpEl.textContent = hearts
+  if (pcHpEl) pcHpEl.textContent = hearts
 
   let ammoText
   if (infiniteAmmoTimer > 0) ammoText = `∞ ${infiniteAmmoTimer.toFixed(1)}s`
@@ -291,6 +470,7 @@ function updateHud() {
   else ammoText = `${ammo} / ${MAG_SIZE}`
   if (ammoEl) ammoEl.textContent = ammoText
   if (mobileAmmoEl) mobileAmmoEl.textContent = ammoText
+  if (pcAmmoEl) pcAmmoEl.textContent = ammoText
 
   for (let i = 0; i < slotEls.length; i++) {
     const el = slotEls[i]
@@ -332,6 +512,7 @@ function updateTimerHud() {
   timerHudTick = tick
   if (timeEl) timeEl.textContent = `${formatTime(levelTime)} · 总 ${formatTime(totalTime)}`
   if (mobileTimeEl) mobileTimeEl.textContent = `⏱ ${formatTime(levelTime)}`
+  if (pcTimeEl) pcTimeEl.textContent = formatTime(levelTime)
 }
 
 // 换弹：1.5 秒，期间不能射击；打空后自动触发
@@ -339,6 +520,7 @@ function startReload() {
   if (reloading || ammo >= MAG_SIZE) return
   reloading = true
   reloadTimer = RELOAD_TIME
+  sfx('reload')
   updateHud()
 }
 
@@ -352,6 +534,7 @@ function die() {
   dead = true
   firing = false
   armedSlot = -1
+  sfx('death')
   keys.clear()
   diedThisFrame = true
   if (deathLevelEl) deathLevelEl.textContent = `到达第 ${level} 关`
@@ -361,6 +544,7 @@ function die() {
 
 // 死亡界面/暂停菜单点「重来」：回到第 1 关重新开始
 function restartRun() {
+  sfx('ui')
   level = 1
   runRecord = 1
   dead = false
@@ -394,14 +578,17 @@ function pickupItem() {
   inventory[slot] = t
   map.tiles[i] = T.FLOOR
   burst(player.x, player.y, ITEM_STYLE[t].fg, 8)
+  sfx('pickup')
   updateHud()
 }
 
 function damageEnemy(e, amount) {
   e.hp -= amount
+  sfx('hit')
   e.hitFlash = 0.15
   if (e.hp > 0) return
   burst(e.x, e.y, '#ffb0b0', e.type === 'boss' ? 30 : 14)
+  sfx('kill')
   onEnemyKilled(e)
   const idx = enemies.indexOf(e)
   if (idx >= 0) enemies.splice(idx, 1)
@@ -418,23 +605,39 @@ function onEnemyKilled(e) {
   map.tiles[i] = ITEM_TYPES[Math.floor(Math.random() * ITEM_TYPES.length)]
 }
 
-function dashForward(a = player.angle) {
-  let bx = player.x
-  let by = player.y
-  const steps = 24
+// 闪现：沿瞄准方向瞬移最多 3 格，可穿过墙、箱子、推箱和坑（落点必须是地面）
+// 关着的机关门不能穿；找不到落点则返回 false，不消耗道具
+function blinkForward(a = player.angle) {
+  const steps = 36
+  const stx = Math.floor(player.x / TILE)
+  const sty = Math.floor(player.y / TILE)
+  let landX = null
+  let landY = null
   for (let s = 1; s <= steps; s++) {
-    const x = player.x + Math.cos(a) * ((DASH_DISTANCE * s) / steps)
-    const y = player.y + Math.sin(a) * ((DASH_DISTANCE * s) / steps)
-    if (hitsSolid(x, y, player.radius)) break
-    bx = x
-    by = y
+    const x = player.x + Math.cos(a) * ((BLINK_DISTANCE * s) / steps)
+    const y = player.y + Math.sin(a) * ((BLINK_DISTANCE * s) / steps)
+    const tx = Math.floor(x / TILE)
+    const ty = Math.floor(y / TILE)
+    if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) break
+    // 必须真正移动一格以上，避免原地触发白白消耗
+    if (tx === stx && ty === sty) continue
+    const t = map.tiles[ty * map.w + tx]
+    // 机关门是解谜要素，不能穿过去
+    if (t === T.DOOR && !doorOpen) break
+    if (t === T.WALL || t === T.BOX || t === T.CRATE || t === T.PIT) continue
+    landX = (tx + 0.5) * TILE
+    landY = (ty + 0.5) * TILE
   }
-  player.x = bx
-  player.y = by
-  burst(player.x, player.y, '#8fe3ff', 10)
+  if (landX === null) return false
+  player.x = landX
+  player.y = landY
+  burst(player.x, player.y, '#8fe3ff', 12)
+  sfx('blink')
+  return true
 }
 
 function fireHeavy(a = player.turret) {
+  sfx('cannon')
   bullets.push({
     x: player.x + Math.cos(a) * 23,
     y: player.y + Math.sin(a) * 23,
@@ -458,6 +661,7 @@ function placeCrateItem(a = player.angle) {
   if (map.tiles[i] !== T.FLOOR && map.tiles[i] !== T.PIT) return false
   map.tiles[i] = T.CRATE
   burst(fx, fy, '#cfe0f5', 8)
+  sfx('crate')
   return true
 }
 
@@ -524,6 +728,7 @@ function explodeBomb(b) {
     maxTimer: 0.45,
   })
   burst(b.x, b.y, '#ffb066', 26)
+  sfx('bomb')
 }
 
 // 引力场：把 3x3 内的推箱收进手里（每个占一个空格）
@@ -542,11 +747,13 @@ function gravityField() {
       burst((tx + 0.5) * TILE, (ty + 0.5) * TILE, '#c9a6ff', 8)
     }
   }
+  sfx('gravity')
   updateHud()
 }
 
 // 激光：瞬间贯穿全图，穿墙命中路径上的所有敌人
 function fireLaser(a = player.turret) {
+  sfx('laser')
   laserBeam = { angle: a, timer: 0.35 }
   for (const e of [...enemies]) {
     const dx = e.x - player.x
@@ -565,8 +772,16 @@ function useItem(slot) {
   if (!t) return
   if (t === T.MEDKIT) {
     if (hp >= PLAYER_MAX_HP) return
-    hp = Math.min(PLAYER_MAX_HP, hp + 1)
+    hp = PLAYER_MAX_HP
     burst(player.x, player.y, '#7dffb0', 10)
+    sfx('medkit')
+    inventory[slot] = null
+    updateHud()
+    return
+  }
+  // 闪现：找不到落点时不消耗
+  if (t === T.DASH) {
+    if (!blinkForward(player.angle)) return
     inventory[slot] = null
     updateHud()
     return
@@ -582,13 +797,13 @@ function useItem(slot) {
   inventory[slot] = null
   updateHud()
 
-  if (t === T.DASH) dashForward()
-  else if (t === T.CANNON) fireHeavy()
+  if (t === T.CANNON) fireHeavy()
   else if (t === T.BOMB) placeBomb(false)
   else if (t === T.CROSS_BOMB) placeBomb(true)
   else if (t === T.GRAVITY) gravityField()
   else if (t === T.AMMO) {
     infiniteAmmoTimer = 5
+    sfx('ammo')
   } else if (t === T.LASER) fireLaser()
 }
 
@@ -600,6 +815,7 @@ function togglePause() {
   paused = !paused
   firing = false
   keys.clear()
+  sfx('ui')
   if (pauseScreenEl) {
     if (paused) pauseScreenEl.classList.remove('hidden')
     else pauseScreenEl.classList.add('hidden')
@@ -608,6 +824,7 @@ function togglePause() {
 
 function resumeGame() {
   paused = false
+  sfx('ui')
   if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
 }
 
@@ -660,6 +877,10 @@ addEventListener('mouseup', () => {
 })
 
 // ---------- 手机端触控 ----------
+
+// 用户第一次操作时启动音频（浏览器要求手势后才能出声）
+addEventListener('pointerdown', initAudio)
+addEventListener('keydown', initAudio)
 
 function canControl() {
   return started && !dead && !paused && transition <= 0
@@ -760,8 +981,10 @@ if (aimStickEl) {
     }
     const ang = touchAim.used ? touchAim.angle : player.turret
     player.turret = ang
-    if (item === T.DASH) dashForward(ang)
-    else if (item === T.CANNON) fireHeavy(ang)
+    if (item === T.DASH) {
+      // 闪现：找不到落点就不消耗，保持瞄准状态
+      if (!blinkForward(ang)) return
+    } else if (item === T.CANNON) fireHeavy(ang)
     else if (item === T.LASER) fireLaser(ang)
     else if (item === T.CRATE_ITEM) {
       // 面前放不了就不消耗，保持瞄准状态
@@ -780,7 +1003,15 @@ if (aimStickEl) {
     touchAim.y = 0
     firing = false
     if (knob) knob.style.transform = 'translate(0px, 0px)'
-    if (shouldFire) releaseSkill()
+    if (!shouldFire) return
+    if (armedSlot >= 0) {
+      // 有选中技能：松手释放技能
+      releaseSkill()
+    } else {
+      // 普通射击：松手打出一发，方向为最后瞄准方向
+      player.turret = touchAim.used ? touchAim.angle : player.turret
+      tryShootOnce()
+    }
   }
   aimStickEl.addEventListener('pointerdown', (e) => {
     if (!canControl()) return
@@ -791,8 +1022,8 @@ if (aimStickEl) {
       /* 忽略 */
     }
     setAim(e)
-    // 有技能待释放时不打普通子弹
-    firing = armedSlot < 0
+    // 按住只瞄准，不自动开火
+    firing = false
     buzz()
     e.preventDefault()
   })
@@ -843,6 +1074,7 @@ for (let i = 0; i < mobileSlotEls.length; i++) {
         inventory[i] = null
         if (armedSlot === i) armedSlot = -1
         burst(player.x, player.y, '#9fb0c2', 6)
+        sfx('discard')
         updateHud()
         buzz()
       }
@@ -861,6 +1093,7 @@ for (let i = 0; i < mobileSlotEls.length; i++) {
     if (DIRECTIONAL_ITEMS.has(item)) {
       // 方向类技能：选中 / 取消选中，等待右摇杆瞄准后松手释放
       armedSlot = armedSlot === i ? -1 : i
+      sfx('ui')
       updateHud()
     } else {
       useItem(i)
@@ -934,6 +1167,7 @@ function pushCrate(idx, sx, sy) {
     map.tiles[ti] = T.FLOOR
     map.tiles[idx] = T.FLOOR
     burst(tx * TILE + TILE / 2, ty * TILE + TILE / 2, '#8b6a3f', 12)
+    sfx('push')
     return true
   }
   // 机关开关不阻挡推箱
@@ -941,6 +1175,7 @@ function pushCrate(idx, sx, sy) {
 
   map.tiles[ti] = T.CRATE
   map.tiles[idx] = T.FLOOR
+  sfx('push')
   return true
 }
 
@@ -976,6 +1211,29 @@ function shoot() {
     traveled: 0,
   })
   muzzleFlash = 0.06
+  sfx('shoot')
+}
+
+// 发射一发（含弹夹与自动换弹处理），返回是否成功射出
+function tryShootOnce() {
+  const canShoot = infiniteAmmoTimer > 0 || (!reloading && ammo > 0)
+  if (!canShoot) {
+    if (!reloading && ammo === 0) {
+      sfx('empty')
+      startReload()
+    }
+    return false
+  }
+  shoot()
+  fireCd = FIRE_INTERVAL
+  if (infiniteAmmoTimer > 0) {
+    updateHud()
+  } else {
+    ammo--
+    if (ammo === 0) startReload()
+    else updateHud()
+  }
+  return true
 }
 
 // 子弹命中的格子：返回类型和下标，空/坑不挡子弹
@@ -1046,6 +1304,7 @@ function updateBullets(dt) {
         if (hit.i !== undefined) {
           map.tiles[hit.i] = T.FLOOR
           burst(b.x, b.y, '#ffcf8a', 12)
+          sfx('heavyHit')
         }
         gone = true
         break
@@ -1054,8 +1313,10 @@ function updateBullets(dt) {
       if (hit.type === 'box') {
         map.tiles[hit.i] = T.FLOOR
         burst(b.x, b.y, '#c08a4a', 10)
+        sfx('impactBox')
       } else if (hit.type === 'wall' || hit.type === 'door' || hit.type === 'crate') {
         burst(b.x, b.y, '#9aa8bb', 5)
+        sfx('impact')
       }
       gone = true
       break
@@ -1324,6 +1585,7 @@ function hasLineOfSight(x1, y1, x2, y2) {
 }
 
 function fireEnemyBullet(e) {
+  sfx('enemyshot')
   const a = Math.atan2(player.y - e.y, player.x - e.x)
   enemyBullets.push({
     x: e.x + Math.cos(a) * 14,
@@ -1370,6 +1632,7 @@ function updateEnemyBullets(dt) {
 function damagePlayer(n = 1) {
   if (invuln > 0 || diedThisFrame) return
   hp -= n
+  sfx('hurt')
   invuln = 0.8
   playerHitFlash = 0.35
   burst(player.x, player.y, '#ff6b6b', 8)
@@ -1431,6 +1694,7 @@ function updateBoss(e, dt) {
     if (e.fireCd <= 0) {
       e.laserState = 'charge'
       e.laserTimer = 0.8
+      sfx('bosscharge')
       // 激光落位：蓄力开始时就锁定方向，之后不再跟踪
       e.laserAngle = Math.atan2(dy, dx)
     }
@@ -1439,6 +1703,7 @@ function updateBoss(e, dt) {
     if (e.laserTimer <= 0) {
       e.laserState = 'fire'
       e.laserTimer = 0.25
+      sfx('bosslaser')
       laserHitCheck(e)
     }
   } else {
@@ -1489,6 +1754,7 @@ function startTransition() {
   transition = TRANSITION_TIME
   transitionAdvanced = false
   paused = false
+  sfx('level')
   if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
   firing = false
   bullets = []
@@ -1597,6 +1863,7 @@ function update(dt) {
     if (reloadTimer <= 0) {
       reloading = false
       ammo = MAG_SIZE
+      sfx('reloadDone')
       updateHud()
     } else {
       updateHud()
@@ -1606,18 +1873,7 @@ function update(dt) {
   // 射击：弹夹打空后自动换弹；弹夹道具期间无限子弹
   fireCd -= dt
   muzzleFlash = Math.max(0, muzzleFlash - dt)
-  const canShoot = infiniteAmmoTimer > 0 || (!reloading && ammo > 0)
-  if (firing && fireCd <= 0 && canShoot) {
-    shoot()
-    fireCd = FIRE_INTERVAL
-    if (infiniteAmmoTimer > 0) {
-      updateHud()
-    } else {
-      ammo--
-      if (ammo === 0) startReload()
-      else updateHud()
-    }
-  }
+  if (firing && fireCd <= 0) tryShootOnce()
 
   updateBullets(dt)
   updateEnemyBullets(dt)
@@ -1632,6 +1888,7 @@ function update(dt) {
     for (const s of switches) {
       if (Math.hypot(player.x - s.x, player.y - s.y) < TILE * 0.5) {
         doorOpen = true
+        sfx('door')
         break
       }
     }
@@ -2151,6 +2408,8 @@ const menuBestEl = document.getElementById('menu-best')
 
 function startGame() {
   if (started) return
+  initAudio()
+  sfx('ui')
   started = true
   if (menuScreenEl) menuScreenEl.classList.add('hidden')
   if (helpScreenEl) helpScreenEl.classList.add('hidden')
@@ -2159,11 +2418,13 @@ function startGame() {
 if (startBtn) startBtn.addEventListener('click', startGame)
 if (helpBtn) {
   helpBtn.addEventListener('click', () => {
+    sfx('ui')
     if (helpScreenEl) helpScreenEl.classList.remove('hidden')
   })
 }
 if (helpBackBtn) {
   helpBackBtn.addEventListener('click', () => {
+    sfx('ui')
     if (helpScreenEl) helpScreenEl.classList.add('hidden')
   })
 }
