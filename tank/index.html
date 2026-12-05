@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<link rel="manifest" href="./manifest.json" />
+<meta name="theme-color" content="#12151b" />
+<meta name="application-name" content="坦克闯关" />
+<link rel="icon" type="image/png" href="./icon-192.png" />
+<link rel="apple-touch-icon" href="./icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="坦克闯关" />
+<title>坦克闯关 · 射击版</title>
+<style>
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: radial-gradient(circle at 50% 0%, #1b212b, #0e1116 70%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #dfe6ee;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    overflow: hidden;
+  }
+  .app {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 20px;
+  }
+  canvas {
+    display: block;
+    max-width: calc(100vw - 340px);
+    max-height: calc(100vh - 48px);
+    border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    cursor: crosshair;
+  }
+  .stage { position: relative; line-height: 0; }
+  .death-screen, .pause-screen {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: rgba(8, 10, 14, 0.86);
+    border-radius: 14px;
+    backdrop-filter: blur(2px);
+    text-align: center;
+    line-height: 1.4;
+  }
+  .death-screen.hidden, .pause-screen.hidden { display: none; }
+  .death-title {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #ff7b7b;
+  }
+  .pause-title {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #8fd0ff;
+  }
+  .death-sub { font-size: 13px; color: #9fb0c2; }
+  .pause-actions { display: flex; gap: 12px; }
+  .restart {
+    padding: 9px 30px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: #ffcd5a;
+    color: #1a1f27;
+    font: 600 14px/1 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .restart:hover { background: #ffd97a; }
+  .restart.ghost {
+    background: rgba(255, 255, 255, 0.12);
+    color: #eaf2fa;
+  }
+  .restart.ghost:hover { background: rgba(255, 255, 255, 0.2); }
+  .panel {
+    width: 232px;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    padding: 18px;
+    background: rgba(18, 22, 29, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
+    font-size: 13px;
+    color: #c6d1dd;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .panel h1 {
+    margin: 0;
+    font-size: 16px;
+    color: #eaf2fa;
+  }
+  .ver { font-size: 10px; color: #6d7f92; font-weight: 400; letter-spacing: 1px; }
+  .panel h2 {
+    margin: 0 0 8px;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: #8fa4b8;
+    font-weight: 600;
+  }
+  .meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .lv { color: #ffcd5a; font-weight: 600; font-size: 14px; }
+  .seed { color: #7fa7c9; font-size: 12px; }
+  .records {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #93a6ba;
+  }
+  .records b { color: #ffcd5a; font-weight: 600; }
+  .hp-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #93a6ba;
+  }
+  .hp { color: #ff6b6b; letter-spacing: 3px; font-size: 15px; }
+  .ammo { color: #ffcf7a; font-size: 13px; letter-spacing: 1px; }
+  .timer { color: #8fd0ff; font-size: 13px; font-weight: 600; letter-spacing: 0.5px; }
+  .ctrl { display: flex; flex-direction: column; gap: 7px; line-height: 1.6; }
+  .ctrl .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ctrl .row span:last-child { color: #93a6ba; font-size: 12px; }
+  kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 0 5px;
+    text-align: center;
+    font: 12px/1.6 Consolas, monospace;
+    color: #eaf2fa;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+  }
+  .legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 7px;
+  }
+  .legend li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 12.5px;
+    color: #c6d1dd;
+  }
+  .sw {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .sw-floor { background: #232a34; }
+  .sw-wall { background: #3f4959; }
+  .sw-box { background: #a8763f; }
+  .sw-crate { background: #6e7f96; }
+  .sw-heal {
+    background:
+      linear-gradient(#e05555, #e05555) center / 4px 10px no-repeat,
+      linear-gradient(#e05555, #e05555) center / 10px 4px no-repeat,
+      #e8fff2;
+    border-color: #3f9b68;
+  }
+  .sw-medkit {
+    background:
+      linear-gradient(#e05555, #e05555) center / 4px 10px no-repeat,
+      linear-gradient(#e05555, #e05555) center / 10px 4px no-repeat,
+      #e8fff2;
+    border-color: #3f9b68;
+  }
+  .sw-dash { background: #1f5d78; }
+  .sw-cannon { background: #7a4a1f; }
+  .sw-crate-item { background: #46566b; }
+  .sw-bomb { background: #3a2a2a; border-color: #ff9a6a; }
+  .sw-cross-bomb { background: #44222a; border-color: #ff6a6a; }
+  .sw-gravity { background: #3a2a5a; }
+  .sw-ammo-item { background: #5a4a1f; }
+  .sw-laser { background: #5a1f2a; }
+  .sw-pit { background: #10131a; border-color: #2a3340; }
+  .sw-switch { background: #1d5f63; border: 2px solid #43d6c9; border-radius: 50%; }
+  .sw-door { background: #b8514b; }
+  .sw-start { background: transparent; border: 2px solid rgba(120, 220, 140, 0.85); border-radius: 50%; }
+  .sw-goal { background: transparent; border: 2px solid rgba(255, 205, 90, 0.95); border-radius: 50%; }
+  .sw-melee { background: #c95050; border-radius: 50%; }
+  .sw-ranged { background: #9b6bd6; border-radius: 50%; }
+  .sw-boss { background: #7d2f46; border-radius: 50%; border-color: #d3577a; }
+  .note { color: #8394a6; font-size: 12px; line-height: 1.6; }
+
+  /* 手机端元素默认隐藏 */
+  .m-side, .m-joystick, .m-actions, .m-hud, .m-controls, .m-items, .m-pause, .rotate-hint { display: none; }
+
+  /* 窄屏平板/小屏桌面：注意必须放在手机横屏样式之前，否则会覆盖横屏布局 */
+  @media (max-width: 980px) {
+    body { overflow: auto; }
+    .app { flex-direction: column; padding: 12px; }
+    canvas { max-width: calc(100vw - 24px); max-height: 58vh; }
+    .panel { width: min(92vw, 560px); max-height: none; }
+    .legend { grid-template-columns: 1fr 1fr; }
+  }
+
+  @media (orientation: landscape) and (max-height: 620px) {
+    body { overflow: hidden; touch-action: none; align-items: flex-start; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .app { padding: 0; align-items: flex-start; }
+    .panel { display: none; }
+    /* 地图放大：顶到顶部，底部给关卡记录/血量/弹夹/计时留出高度，避免重叠 */
+    canvas { max-width: calc(100vw - 150px); max-height: calc(100vh - 66px); }
+    .m-side {
+      display: block;
+      position: fixed;
+      top: 8px;
+      width: 100px;
+      max-height: 56vh;
+      overflow: hidden;
+      padding: 8px;
+      background: rgba(18, 22, 29, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 10px;
+      font-size: 10px;
+      color: #c6d1dd;
+      z-index: 8;
+    }
+    .m-left { left: calc(8px + env(safe-area-inset-left)); }
+    .m-right { right: calc(8px + env(safe-area-inset-right)); }
+    .m-title { font-size: 10px; color: #8fa4b8; letter-spacing: 0.08em; margin-bottom: 6px; }
+    .m-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+    .m-legend li { display: flex; align-items: center; gap: 5px; line-height: 1.2; }
+    .m-legend .sw { width: 10px; height: 10px; border-radius: 3px; }
+    .m-joystick {
+      display: block;
+      position: fixed;
+      left: calc(16px + env(safe-area-inset-left));
+      bottom: calc(16px + env(safe-area-inset-bottom));
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      z-index: 9;
+      touch-action: none;
+    }
+    .m-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 50px;
+      height: 50px;
+      margin: -25px 0 0 -25px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+    /* 右下控制区：左侧道具竖排 + 右侧换弹/开火 */
+    .m-controls {
+      display: flex;
+      position: fixed;
+      right: calc(16px + env(safe-area-inset-right));
+      bottom: calc(16px + env(safe-area-inset-bottom));
+      align-items: flex-end;
+      gap: 10px;
+      z-index: 9;
+    }
+    .m-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: center;
+    }
+    .m-items {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+      justify-content: flex-end;
+    }
+    .m-btn {
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.12);
+      color: #eaf2fa;
+      font: 600 15px/1 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+      width: 64px;
+      height: 64px;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+      transition: transform 0.06s, background 0.06s;
+    }
+    .m-btn:active {
+      transform: scale(0.93);
+      background: rgba(255, 255, 255, 0.26);
+    }
+    .m-btn.fire {
+      width: 108px;
+      height: 108px;
+      background: rgba(255, 120, 90, 0.32);
+      border-color: rgba(255, 140, 110, 0.6);
+      font-size: 20px;
+    }
+    .m-btn.fire:active {
+      background: rgba(255, 120, 90, 0.55);
+    }
+    .m-item {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .m-hud {
+      display: flex;
+      position: fixed;
+      left: 50%;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      flex-direction: column;
+      gap: 6px;
+      align-items: center;
+      z-index: 9;
+    }
+    .m-hud-row { display: flex; gap: 18px; align-items: center; font-size: 18px; }
+    .m-info { display: flex; gap: 14px; align-items: center; font-size: 12px; color: #93a6ba; }
+    .m-info b { color: #ffcd5a; font-weight: 600; }
+    .m-level { color: #ffcd5a; font-weight: 600; font-size: 13px; }
+    .m-hp { color: #ff6b6b; letter-spacing: 3px; font-size: 22px; font-weight: 700; }
+    .m-ammo { color: #ffcf7a; font-size: 18px; font-weight: 600; }
+    .m-time { color: #8fd0ff; font-size: 17px; font-weight: 600; }
+    .m-ver { color: #6d7f92; font-size: 11px; letter-spacing: 1px; }
+    /* 暂停键：等同 PC 端 L 键 */
+    .m-pause {
+      display: block;
+      position: fixed;
+      top: calc(6px + env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      padding: 6px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(18, 22, 29, 0.78);
+      color: #dfe6ee;
+      font: 600 13px/1 "Microsoft YaHei", sans-serif;
+      letter-spacing: 1px;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+      transition: transform 0.06s, background 0.06s;
+    }
+    .m-pause:active { transform: translateX(-50%) scale(0.94); background: rgba(255, 255, 255, 0.2); }
+    .m-item {
+      width: 56px;
+      height: 46px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.08);
+      color: #eaf2fa;
+      font: 600 16px "Microsoft YaHei", sans-serif;
+      touch-action: none;
+      transition: transform 0.06s, background 0.06s;
+    }
+    .m-item:active {
+      transform: scale(0.93);
+      background: rgba(255, 255, 255, 0.24);
+    }
+  }
+
+  @media (orientation: portrait) and (max-width: 900px) {
+    .rotate-hint {
+      display: flex;
+      position: fixed;
+      inset: 0;
+      z-index: 99;
+      background: #0e1116;
+      color: #dfe6ee;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      letter-spacing: 2px;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="stage">
+      <canvas id="game"></canvas>
+      <div class="death-screen hidden" id="death-screen">
+        <div class="death-title">坦克被击毁</div>
+        <div class="death-sub" id="death-level">到达第 1 关</div>
+        <button class="restart" id="restart" type="button">重来</button>
+      </div>
+      <div class="pause-screen hidden" id="pause-screen">
+        <div class="pause-title">已暂停</div>
+        <div class="death-sub">继续游戏，或重新开始本局</div>
+        <div class="pause-actions">
+          <button class="restart" id="resume" type="button">继续游戏</button>
+          <button class="restart ghost" id="restart-run" type="button">重来</button>
+        </div>
+      </div>
+    </div>
+    <aside class="panel">
+      <h1>坦克闯关 · 射击版 <span class="ver">v11</span></h1>
+      <div class="meta">
+        <span class="lv" id="level">第 1 关</span>
+        <span class="seed">种子 <span id="seed">—</span></span>
+      </div>
+      <div class="records">
+        <span>当前记录 <b id="run-record">1</b> 关</span>
+        <span>最高纪录 <b id="best-record">1</b> 关</span>
+      </div>
+      <div class="hp-row">
+        <span>生命</span>
+        <span class="hp" id="hp">♥♥♥</span>
+      </div>
+      <div class="hp-row">
+        <span>弹夹</span>
+        <span class="ammo" id="ammo">5 / 5</span>
+      </div>
+      <div class="hp-row">
+        <span>用时</span>
+        <span class="timer" id="time">0.0s · 总 0.0s</span>
+      </div>
+
+      <section>
+        <h2>操作</h2>
+        <div class="ctrl">
+          <div class="row"><span><kbd>W</kbd> 前进　<kbd>S</kbd> 后退</span><span>车头朝鼠标方向</span></div>
+          <div class="row"><span>鼠标左键 / 按住</span><span>射击（7 格 · 弹夹 5 发）</span></div>
+          <div class="row"><span><kbd>R</kbd> 换弹（1.5 秒）</span><span>打空自动换弹</span></div>
+          <div class="row"><span><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用道具</span><span>对应三个道具格</span></div>
+          <div class="row"><span><kbd>L</kbd> 暂停游戏</span><span>继续 / 重来</span></div>
+          <div class="row"><span>走进金色终点</span><span>自动进入下一关</span></div>
+        </div>
+      </section>
+
+      <section>
+        <h2>道具栏</h2>
+        <div class="ctrl">
+          <div class="row"><span><kbd>E</kbd> <span id="slot-e">空</span></span><span>第一格</span></div>
+          <div class="row"><span><kbd>D</kbd> <span id="slot-d">空</span></span><span>第二格</span></div>
+          <div class="row"><span><kbd>C</kbd> <span id="slot-c">空</span></span><span>第三格</span></div>
+        </div>
+      </section>
+
+      <section>
+        <h2>图例</h2>
+        <ul class="legend">
+          <li><i class="sw sw-floor"></i>空地</li>
+          <li><i class="sw sw-wall"></i>墙（挡子弹）</li>
+          <li><i class="sw sw-box"></i>箱子（可打碎）</li>
+          <li><i class="sw sw-crate"></i>推箱（可推动 / 填坑）</li>
+          <li><i class="sw sw-pit"></i>坑（掉入即死亡）</li>
+          <li><i class="sw sw-switch"></i>机关开关</li>
+          <li><i class="sw sw-door"></i>机关门（开关打开）</li>
+          <li><i class="sw sw-start"></i>起点</li>
+          <li><i class="sw sw-goal"></i>终点</li>
+          <li><i class="sw sw-melee"></i>近战小怪（重叠过半即死）</li>
+          <li><i class="sw sw-ranged"></i>远程小怪（4 格内射击）</li>
+          <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑）</li>
+          <li><i class="sw sw-medkit"></i>医疗箱（+1 生命）</li>
+          <li><i class="sw sw-dash"></i>位移（冲刺 3 格，可过坑）</li>
+          <li><i class="sw sw-cannon"></i>重炮（摧毁墙 / 门 / 推箱）</li>
+          <li><i class="sw sw-crate-item"></i>推箱道具（面前生成推箱）</li>
+          <li><i class="sw sw-bomb"></i>炸弹（3×3，炸后留坑）</li>
+          <li><i class="sw sw-cross-bomb"></i>十炸弹（十字 3 格）</li>
+          <li><i class="sw sw-gravity"></i>引力场（收 3×3 推箱）</li>
+          <li><i class="sw sw-ammo-item"></i>弹夹（5 秒无限子弹）</li>
+          <li><i class="sw sw-laser"></i>激光（穿墙 5 伤，之后减速）</li>
+        </ul>
+      </section>
+
+      <div class="note">道具都在场上随机刷新，走过即可拾取，按 E→D→C 顺序入栏；已满则不能再捡，也不能替换。近战怪重叠过半会直接死亡，远程怪 4 格内射击，中 3 发死亡；每 5 关出现 BOSS。</div>
+    </aside>
+  </div>
+
+  <!-- 手机端：两侧图例 -->
+  <aside class="m-side m-left">
+    <div class="m-title">场景 / 敌人</div>
+    <ul class="m-legend">
+      <li><i class="sw sw-floor"></i>空地</li>
+      <li><i class="sw sw-wall"></i>墙</li>
+      <li><i class="sw sw-box"></i>箱子</li>
+      <li><i class="sw sw-crate"></i>推箱</li>
+      <li><i class="sw sw-pit"></i>坑</li>
+      <li><i class="sw sw-switch"></i>开关</li>
+      <li><i class="sw sw-door"></i>机关门</li>
+      <li><i class="sw sw-start"></i>起点</li>
+      <li><i class="sw sw-goal"></i>终点</li>
+      <li><i class="sw sw-melee"></i>近战怪</li>
+      <li><i class="sw sw-ranged"></i>远程怪</li>
+      <li><i class="sw sw-boss"></i>BOSS</li>
+    </ul>
+  </aside>
+  <aside class="m-side m-right">
+    <div class="m-title">道具</div>
+    <ul class="m-legend">
+      <li><i class="sw sw-medkit"></i>医疗箱</li>
+      <li><i class="sw sw-dash"></i>位移</li>
+      <li><i class="sw sw-cannon"></i>重炮</li>
+      <li><i class="sw sw-crate-item"></i>推箱道具</li>
+      <li><i class="sw sw-bomb"></i>炸弹</li>
+      <li><i class="sw sw-cross-bomb"></i>十炸弹</li>
+      <li><i class="sw sw-gravity"></i>引力场</li>
+      <li><i class="sw sw-ammo-item"></i>弹夹</li>
+      <li><i class="sw sw-laser"></i>激光</li>
+    </ul>
+  </aside>
+
+  <!-- 手机端操作 -->
+  <div class="m-joystick" id="joystick">
+    <div class="m-knob" id="joystick-knob"></div>
+  </div>
+  <!-- 右下控制区：左侧道具竖排 + 右侧换弹/开火 -->
+  <div class="m-controls">
+    <div class="m-items">
+      <button class="m-item" id="m-slot-e" type="button">空</button>
+      <button class="m-item" id="m-slot-d" type="button">空</button>
+      <button class="m-item" id="m-slot-c" type="button">空</button>
+    </div>
+    <div class="m-actions">
+      <button class="m-btn" id="reload-btn" type="button">换弹</button>
+      <button class="m-btn fire" id="fire-btn" type="button">开火</button>
+    </div>
+  </div>
+
+  <!-- 手机端：关卡记录、血量、弹夹 -->
+  <div class="m-hud">
+    <div class="m-info">
+      <span class="m-level" id="m-level">第 1 关</span>
+      <span>记录 <b id="m-run-record">1</b></span>
+      <span>最高 <b id="m-best-record">1</b></span>
+    </div>
+    <div class="m-hud-row">
+      <span class="m-hp" id="m-hp">♥♥♥</span>
+      <span class="m-ammo" id="m-ammo">5 / 5</span>
+      <span class="m-time" id="m-time">⏱ 0.0s</span>
+      <span class="m-ver">v11</span>
+    </div>
+  </div>
+
+  <!-- 手机端：暂停/退出（等同 PC 端 L 键） -->
+  <button class="m-pause" id="pause-btn" type="button">暂停</button>
+
+  <div class="rotate-hint">请横屏游玩</div>
+
+  <script type="module" src="./game.js?v=11"></script>
+</body>
+</html>
