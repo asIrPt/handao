@@ -1024,5 +1024,32 @@
   </div>
 
   <script type="module" src="./game.js?v=0.27"></script>
+
+<!-- 全屏按钮：手机浏览器地址栏会挡住画面，点一下真全屏 -->
+<button id="fsBtn" type="button" aria-label="全屏"
+  style="position:fixed;right:10px;top:10px;z-index:9999;width:40px;height:40px;border-radius:10px;
+         border:1px solid rgba(255,255,255,.35);background:rgba(0,0,0,.45);color:#fff;font-size:18px;
+         line-height:1;display:none;align-items:center;justify-content:center;">⛶</button>
+<script>
+(function () {
+  const btn = document.getElementById('fsBtn')
+  const root = document.documentElement
+  const canFull = !!root.requestFullscreen
+  if (!canFull) return
+  btn.style.display = 'flex'
+  btn.addEventListener('click', function (e) {
+    e.preventDefault()
+    e.stopPropagation()
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(function () {})
+    } else {
+      root.requestFullscreen({ navigationUI: 'hide' }).catch(function () {})
+    }
+  })
+  document.addEventListener('fullscreenchange', function () {
+    btn.textContent = document.fullscreenElement ? '⛶' : '⛶'
+  })
+})()
+</script>
 </body>
 </html>
