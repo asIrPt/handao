@@ -210,8 +210,111 @@
   .sw-boss { background: #7d2f46; border-radius: 50%; border-color: #d3577a; }
   .note { color: #8394a6; font-size: 12px; line-height: 1.6; }
 
+  /* ---------- 主界面 / 游戏说明 ---------- */
+  .menu-screen, .help-screen {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: radial-gradient(circle at 50% 0%, #1b212b, #0b0e13 70%);
+    z-index: 200;
+    overflow: auto;
+  }
+  .help-screen { z-index: 210; background: rgba(8, 10, 14, 0.96); }
+  .menu-screen.hidden, .help-screen.hidden { display: none; }
+  .menu-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    text-align: center;
+  }
+  .menu-title {
+    margin: 0;
+    font-size: 42px;
+    font-weight: 700;
+    letter-spacing: 10px;
+    color: #eaf2fa;
+    text-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  }
+  .menu-sub { margin: 0; color: #8fa4b8; font-size: 13px; letter-spacing: 3px; }
+  .menu-best { margin: 0; color: #93a6ba; font-size: 13px; }
+  .menu-best b { color: #ffcd5a; font-size: 18px; font-weight: 700; }
+  .menu-actions { display: flex; flex-direction: column; gap: 12px; width: 240px; margin-top: 8px; }
+  .menu-btn {
+    padding: 13px 18px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #eaf2fa;
+    font: 600 15px "Microsoft YaHei", system-ui, sans-serif;
+    cursor: pointer;
+    transition: background 0.12s, transform 0.06s;
+  }
+  .menu-btn:hover { background: rgba(255, 255, 255, 0.16); }
+  .menu-btn:active { transform: scale(0.97); }
+  .menu-btn.primary { background: #ffcd5a; color: #1a1f27; border-color: transparent; }
+  .menu-btn.primary:hover { background: #ffd97a; }
+  .menu-btn.small { padding: 7px 16px; font-size: 13px; }
+  .help-card {
+    display: flex;
+    flex-direction: column;
+    width: min(980px, 96vw);
+    max-height: 92vh;
+    background: rgba(18, 22, 29, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+  }
+  .help-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    flex: none;
+  }
+  .help-head h2 { margin: 0; font-size: 17px; letter-spacing: 2px; color: #eaf2fa; }
+  .help-body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 16px 20px 22px;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    font-size: 13px;
+    line-height: 1.7;
+    color: #c6d1dd;
+  }
+  .help-body h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.1em; color: #8fa4b8; }
+  .help-body h4 { margin: 6px 0; font-size: 12px; color: #8fd0ff; }
+  .help-body p { margin: 0 0 6px; }
+  .help-body b { color: #ffcd5a; font-weight: 600; }
+  .rule-list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+  .help-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .help-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 6px 16px;
+  }
+  .help-grid li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+  .help-grid .sw { flex: none; }
+  @media (max-width: 640px) {
+    .menu-title { font-size: 32px; letter-spacing: 6px; }
+    .help-cols { grid-template-columns: 1fr; }
+    .help-grid { grid-template-columns: 1fr 1fr; gap: 5px 10px; }
+    .help-grid li { font-size: 11.5px; }
+  }
+
   /* 手机端元素默认隐藏 */
-  .m-side, .m-joystick, .m-actions, .m-hud, .m-controls, .m-items, .m-pause, .rotate-hint { display: none; }
+  .m-side, .m-joystick, .m-aimstick, .m-actions, .m-hud, .m-controls, .m-items, .m-pause, .rotate-hint { display: none; }
 
   /* 窄屏平板/小屏桌面：注意必须放在手机横屏样式之前，否则会覆盖横屏布局 */
   @media (max-width: 980px) {
@@ -223,11 +326,11 @@
   }
 
   @media (orientation: landscape) and (max-height: 620px) {
-    body { overflow: hidden; touch-action: none; align-items: flex-start; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    body { overflow: hidden; touch-action: manipulation; overscroll-behavior: none; align-items: flex-start; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .app { padding: 0; align-items: flex-start; }
     .panel { display: none; }
     /* 地图放大：顶到顶部，底部给关卡记录/血量/弹夹/计时留出高度，避免重叠 */
-    canvas { max-width: calc(100vw - 150px); max-height: calc(100vh - 66px); }
+    canvas { max-width: calc(100vw - 150px); max-height: calc(100vh - 66px); touch-action: none; }
     .m-side {
       display: block;
       position: fixed;
@@ -314,15 +417,27 @@
       transform: scale(0.93);
       background: rgba(255, 255, 255, 0.26);
     }
-    .m-btn.fire {
-      width: 108px;
-      height: 108px;
-      background: rgba(255, 120, 90, 0.32);
-      border-color: rgba(255, 140, 110, 0.6);
-      font-size: 20px;
+    /* 右摇杆：控制炮筒朝向，按住自动开火 */
+    .m-aimstick {
+      display: block;
+      position: relative;
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: rgba(255, 120, 90, 0.13);
+      border: 1px solid rgba(255, 140, 110, 0.45);
+      touch-action: none;
     }
-    .m-btn.fire:active {
-      background: rgba(255, 120, 90, 0.55);
+    .m-aimknob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 50px;
+      height: 50px;
+      margin: -25px 0 0 -25px;
+      border-radius: 50%;
+      background: rgba(255, 175, 145, 0.38);
+      border: 1px solid rgba(255, 195, 165, 0.6);
     }
     .m-item {
       user-select: none;
@@ -422,7 +537,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克闯关 · 射击版 <span class="ver">v11</span></h1>
+      <h1>坦克闯关 · 射击版 <span class="ver">v13</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -542,7 +657,9 @@
     </div>
     <div class="m-actions">
       <button class="m-btn" id="reload-btn" type="button">换弹</button>
-      <button class="m-btn fire" id="fire-btn" type="button">开火</button>
+      <div class="m-aimstick" id="aim-stick">
+        <div class="m-aimknob" id="aim-knob"></div>
+      </div>
     </div>
   </div>
 
@@ -557,7 +674,7 @@
       <span class="m-hp" id="m-hp">♥♥♥</span>
       <span class="m-ammo" id="m-ammo">5 / 5</span>
       <span class="m-time" id="m-time">⏱ 0.0s</span>
-      <span class="m-ver">v11</span>
+      <span class="m-ver">v13</span>
     </div>
   </div>
 
@@ -566,6 +683,113 @@
 
   <div class="rotate-hint">请横屏游玩</div>
 
-  <script type="module" src="./game.js?v=11"></script>
+  <!-- 主界面 -->
+  <div class="menu-screen" id="menu-screen">
+    <div class="menu-card">
+      <h1 class="menu-title">坦克闯关</h1>
+      <p class="menu-sub">随机迷宫 · 射击 · 道具 · BOSS</p>
+      <p class="menu-best">最高纪录：<b id="menu-best">1</b> 关</p>
+      <div class="menu-actions">
+        <button class="menu-btn primary" id="start-btn" type="button">开始游戏</button>
+        <button class="menu-btn" id="help-btn" type="button">游戏说明</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 游戏说明 -->
+  <div class="help-screen hidden" id="help-screen">
+    <div class="help-card">
+      <div class="help-head">
+        <h2>游戏说明</h2>
+        <button class="menu-btn small" id="help-back" type="button">返回</button>
+      </div>
+      <div class="help-body">
+        <section>
+          <h3>玩法目标</h3>
+          <p>驾驶坦克穿过随机生成的迷宫，走进金色终点即可进入下一关。每关的地图、敌人和道具都会重新随机生成。</p>
+          <ul class="rule-list">
+            <li>生命值最多 3 点，<b>跨关保留</b>；只有死亡后重来才会回满。</li>
+            <li>掉进坑里会直接死亡；生命归零同样结束本局。</li>
+            <li>最高关卡纪录会自动保存在本机。</li>
+            <li>每 5 关出现一次 BOSS。</li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>操作方式</h3>
+          <div class="help-cols">
+            <div>
+              <h4>电脑</h4>
+              <ul class="rule-list">
+                <li><kbd>W</kbd> 前进　<kbd>S</kbd> 后退，车头朝鼠标方向</li>
+                <li>鼠标左键按住射击（射程 7 格）</li>
+                <li><kbd>R</kbd> 换弹（1.5 秒，打空自动换弹）</li>
+                <li><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用三个道具格</li>
+                <li><kbd>L</kbd> 暂停游戏</li>
+              </ul>
+            </div>
+            <div>
+              <h4>手机</h4>
+              <ul class="rule-list">
+                <li>左侧摇杆：移动并控制车体朝向</li>
+                <li>右侧瞄准摇杆：按住拖动控制炮筒方向，同时自动连续射击，松开停止</li>
+                <li>车体与炮筒独立，可边跑边往任意方向打</li>
+                <li>三个道具键：点按使用，向左滑动丢弃</li>
+                <li>顶部「暂停」：继续游戏或重来</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h3>场景 / 敌人图例</h3>
+          <ul class="help-grid">
+            <li><i class="sw sw-floor"></i>空地</li>
+            <li><i class="sw sw-wall"></i>墙（挡子弹）</li>
+            <li><i class="sw sw-box"></i>箱子（可打碎）</li>
+            <li><i class="sw sw-crate"></i>推箱（可推动 / 填坑）</li>
+            <li><i class="sw sw-pit"></i>坑（掉入即死）</li>
+            <li><i class="sw sw-switch"></i>机关开关（踩下开门）</li>
+            <li><i class="sw sw-door"></i>机关门（开前挡路）</li>
+            <li><i class="sw sw-start"></i>起点</li>
+            <li><i class="sw sw-goal"></i>终点（进入下一关）</li>
+            <li><i class="sw sw-melee"></i>近战怪（贴身过半即死）</li>
+            <li><i class="sw sw-ranged"></i>远程怪（4 格内射击）</li>
+            <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑）</li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>道具图例</h3>
+          <ul class="help-grid">
+            <li><i class="sw sw-medkit"></i>医疗箱（+1 生命）</li>
+            <li><i class="sw sw-dash"></i>位移（冲刺 3 格，可过坑）</li>
+            <li><i class="sw sw-cannon"></i>重炮（摧毁墙 / 门 / 推箱）</li>
+            <li><i class="sw sw-crate-item"></i>推箱道具（面前生成推箱）</li>
+            <li><i class="sw sw-bomb"></i>炸弹（3×3，炸后留坑）</li>
+            <li><i class="sw sw-cross-bomb"></i>十炸弹（十字 3 格）</li>
+            <li><i class="sw sw-gravity"></i>引力场（收 3×3 推箱）</li>
+            <li><i class="sw sw-ammo-item"></i>弹夹（5 秒无限子弹）</li>
+            <li><i class="sw sw-laser"></i>激光（穿墙 5 伤 + 减速）</li>
+          </ul>
+        </section>
+
+        <section>
+          <h3>规则细节</h3>
+          <ul class="rule-list">
+            <li>每关场上随机刷新 2 个道具，走过即可拾取，按 E→D→C 顺序放入第一个空格；三格满了不能再捡。</li>
+            <li>弹夹 5 发，换弹 1.5 秒；重炮和激光不消耗弹夹。</li>
+            <li>近战怪与坦克重叠过半会直接导致死亡；远程怪中 3 发死亡。</li>
+            <li>BOSS 发射穿墙激光并随机制造坑洞，中 10 发被击杀，击杀后掉落随机道具。</li>
+            <li>炸弹放置 2 秒后爆炸：普通炸弹覆盖 3×3 并留下坑，十炸弹为十字 3 格且不留坑。</li>
+            <li>推箱可推入坑中填路；推箱道具在面前一格生成推箱，面前是坑时直接填坑。</li>
+            <li>子弹会被墙和箱子挡住；子弹射程 7 格。</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./game.js?v=13"></script>
 </body>
 </html>
