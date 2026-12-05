@@ -81,10 +81,13 @@ const mobileSlotEls = [
 ]
 const joystickEl = document.getElementById('joystick')
 const joystickKnobEl = document.getElementById('joystick-knob')
-const fireBtn = document.getElementById('fire-btn')
+const aimStickEl = document.getElementById('aim-stick')
+const aimKnobEl = document.getElementById('aim-knob')
 const reloadBtn = document.getElementById('reload-btn')
 const pauseBtn = document.getElementById('pause-btn')
 const touchMove = { active: false, x: 0, y: 0, used: false, aim: 0 }
+// 右摇杆：控制炮筒朝向并持续开火
+const touchAim = { active: false, x: 0, y: 0, angle: 0, used: false }
 const keys = new Set()
 const mouse = { x: 0, y: 0 }
 
@@ -128,6 +131,7 @@ let transition = 0
 let transitionAdvanced = false
 let paused = false
 let dead = false
+let started = false // 主界面点了「开始游戏」才进入游戏
 let levelTime = 0 // 本关用时（秒）
 let totalTime = 0 // 本局总用时（秒）
 let timerHudTick = -1
@@ -225,7 +229,9 @@ function newLevel(nextSeed = (Math.random() * 1e9) | 0) {
     if (map.tiles[i] === T.SWITCH) switches.push(tileCenter(i))
   }
 
-  player = { x: startPos.x, y: startPos.y, angle: 0, speed: 140, radius: 11 }
+  player = { x: startPos.x, y: startPos.y, angle: 0, turret: 0, speed: 140, radius: 11 }
+  touchAim.used = false
+  touchAim.active = false
   bullets = []
   particles = []
   fireCd = 0
@@ -407,7 +413,7 @@ function dashForward() {
 }
 
 function fireHeavy() {
-  const a = player.angle
+  const a = player.turret
   bullets.push({
     x: player.x + Math.cos(a) * 23,
     y: player.y + Math.sin(a) * 23,
@@ -520,7 +526,7 @@ function gravityField() {
 
 // 激光：瞬间贯穿全图，穿墙命中路径上的所有敌人
 function fireLaser() {
-  const a = player.angle
+  const a = player.turret
   laserBeam = { angle: a, timer: 0.35 }
   for (const e of [...enemies]) {
     const dx = e.x - player.x
@@ -570,7 +576,7 @@ function useItem(slot) {
 
 // 暂停菜单：L 打开/关闭
 function togglePause() {
-  if (dead || transition > 0) return
+  if (!started || dead || transition > 0) return
   paused = !paused
   firing = false
   keys.clear()
@@ -590,6 +596,7 @@ if (resumeBtn) resumeBtn.addEventListener('click', resumeGame)
 if (restartRunBtn) restartRunBtn.addEventListener('click', restartRun)
 
 addEventListener('keydown', (e) => {
+  if (!started) return
   if (dead || transition > 0) return
   if (e.code === 'KeyL' && !e.repeat) {
     togglePause()
@@ -620,7 +627,7 @@ function setMouseFromEvent(e) {
 canvas.addEventListener('mousemove', setMouseFromEvent)
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0) return
-  if (dead || paused || transition > 0) return
+  if (!canControl()) return
   setMouseFromEvent(e)
   firing = true
   e.preventDefault()
@@ -635,7 +642,7 @@ addEventListener('mouseup', () => {
 // ---------- 手机端触控 ----------
 
 function canControl() {
-  return !dead && !paused && transition <= 0
+  return started && !dead && !paused && transition <= 0
 }
 
 // 触控按钮的轻微震动反馈
@@ -695,19 +702,58 @@ if (joystickEl) {
   joystickEl.addEventListener('lostpointercapture', resetStick)
 }
 
-if (fireBtn) {
-  const stopFire = () => {
-    firing = false
+// 右摇杆：按住即开火，拖动控制炮筒方向，松手停止并保持最后朝向
+if (aimStickEl) {
+  let aimPointer = null
+  const knob = aimKnobEl
+  const setAim = (e) => {
+    const rect = aimStickEl.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    const max = rect.width / 2 - 10
+    let dx = e.clientX - cx
+    let dy = e.clientY - cy
+    const len = Math.hypot(dx, dy)
+    if (len > max && len > 0) {
+      dx = (dx / len) * max
+      dy = (dy / len) * max
+    }
+    touchAim.active = true
+    touchAim.x = dx / max
+    touchAim.y = dy / max
+    if (len > 8) {
+      touchAim.angle = Math.atan2(dy, dx)
+      touchAim.used = true
+    }
+    if (knob) knob.style.transform = `translate(${dx}px, ${dy}px)`
   }
-  fireBtn.addEventListener('pointerdown', (e) => {
+  const resetAim = () => {
+    aimPointer = null
+    touchAim.active = false
+    touchAim.x = 0
+    touchAim.y = 0
+    firing = false
+    if (knob) knob.style.transform = 'translate(0px, 0px)'
+  }
+  aimStickEl.addEventListener('pointerdown', (e) => {
     if (!canControl()) return
+    aimPointer = e.pointerId
+    try {
+      aimStickEl.setPointerCapture(e.pointerId)
+    } catch {
+      /* 忽略 */
+    }
+    setAim(e)
     firing = true
     buzz()
     e.preventDefault()
   })
-  fireBtn.addEventListener('pointerup', stopFire)
-  fireBtn.addEventListener('pointercancel', stopFire)
-  fireBtn.addEventListener('pointerleave', stopFire)
+  aimStickEl.addEventListener('pointermove', (e) => {
+    if (aimPointer === e.pointerId) setAim(e)
+  })
+  aimStickEl.addEventListener('pointerup', resetAim)
+  aimStickEl.addEventListener('pointercancel', resetAim)
+  aimStickEl.addEventListener('lostpointercapture', resetAim)
 }
 // 换弹 / 道具改为 pointerdown：摇杆按住时也能同时触发
 if (reloadBtn) {
@@ -864,7 +910,7 @@ function inPit() {
 // ---------- 射击 ----------
 
 function shoot() {
-  const a = player.angle
+  const a = player.turret
   bullets.push({
     x: player.x + Math.cos(a) * 23,
     y: player.y + Math.sin(a) * 23,
@@ -1395,6 +1441,9 @@ function startTransition() {
 function update(dt) {
   diedThisFrame = false
 
+  // 主界面期间不推进游戏逻辑
+  if (!started) return
+
   if (transition > 0) {
     transition -= dt
     // 黑屏到一半时先生成下一关，剩下的时间用来渐显
@@ -1459,6 +1508,9 @@ function update(dt) {
     diff -= Math.PI
     player.angle += diff * Math.min(1, 12 * dt)
   }
+
+  // 炮筒方向：右摇杆独立控制；还没用过时跟随车体
+  player.turret = touchAim.used ? touchAim.angle : player.angle
 
   const dir = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0)
   if (useStick && stickMag > 0.1) {
@@ -1654,6 +1706,8 @@ function drawTile(t, x, y, time) {
 
 function drawTank() {
   const p = player
+
+  // 车体（跟随移动方向）
   ctx.save()
   ctx.translate(p.x, p.y)
   ctx.rotate(p.angle)
@@ -1672,10 +1726,17 @@ function drawTank() {
   pathRoundRect(-13, -8, 26, 16, 4)
   ctx.fill()
   ctx.stroke()
+  ctx.restore()
+
+  // 炮塔 + 炮管（独立朝向，跟随瞄准方向）
+  ctx.save()
+  ctx.translate(p.x, p.y)
+  ctx.rotate(p.turret)
 
   // 炮管
   ctx.fillStyle = '#5d8238'
   ctx.strokeStyle = '#2f3d22'
+  ctx.lineWidth = 1.5
   pathRoundRect(6, -3, 17, 6, 2)
   ctx.fill()
   ctx.stroke()
@@ -1973,12 +2034,12 @@ function draw(time) {
   drawLaserBeam()
   drawExplosions()
 
-  // 瞄准辅助线（长度不超过射程）；手机端跟随坦克朝向
+  // 瞄准辅助线（长度不超过射程）；手机端跟随炮筒朝向
   let aimX
   let aimY
-  if (touchMove.used) {
-    aimX = player.x + Math.cos(player.angle) * PLAYER_RANGE
-    aimY = player.y + Math.sin(player.angle) * PLAYER_RANGE
+  if (touchMove.used || touchAim.used) {
+    aimX = player.x + Math.cos(player.turret) * PLAYER_RANGE
+    aimY = player.y + Math.sin(player.turret) * PLAYER_RANGE
   } else {
     const aimDx = mouse.x - player.x
     const aimDy = mouse.y - player.y
@@ -2021,6 +2082,35 @@ function frame(now) {
   draw(now)
   requestAnimationFrame(frame)
 }
+
+// ---------- 主界面 / 游戏说明 ----------
+
+const menuScreenEl = document.getElementById('menu-screen')
+const helpScreenEl = document.getElementById('help-screen')
+const startBtn = document.getElementById('start-btn')
+const helpBtn = document.getElementById('help-btn')
+const helpBackBtn = document.getElementById('help-back')
+const menuBestEl = document.getElementById('menu-best')
+
+function startGame() {
+  if (started) return
+  started = true
+  if (menuScreenEl) menuScreenEl.classList.add('hidden')
+  if (helpScreenEl) helpScreenEl.classList.add('hidden')
+}
+
+if (startBtn) startBtn.addEventListener('click', startGame)
+if (helpBtn) {
+  helpBtn.addEventListener('click', () => {
+    if (helpScreenEl) helpScreenEl.classList.remove('hidden')
+  })
+}
+if (helpBackBtn) {
+  helpBackBtn.addEventListener('click', () => {
+    if (helpScreenEl) helpScreenEl.classList.add('hidden')
+  })
+}
+if (menuBestEl) menuBestEl.textContent = String(bestLevel)
 
 newLevel()
 requestAnimationFrame(frame)
