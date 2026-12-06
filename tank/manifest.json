@@ -1,7 +1,7 @@
 {
-  "name": "坦克闯关",
-  "short_name": "坦克闯关",
-  "description": "随机地图坦克闯关射击游戏",
+  "name": "坦克尖兵",
+  "short_name": "坦克尖兵",
+  "description": "随机地图坦克尖兵射击游戏",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",

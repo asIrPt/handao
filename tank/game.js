@@ -49,6 +49,8 @@ const ITEM_STYLE = {
 // ---------- 音效（Web Audio 实时合成，无需外部音频文件） ----------
 let audioCtx = null
 let noiseBuf = null
+// 所有游戏音效统一放大倍数（2 = 音量提高一倍）
+const SFX_VOLUME = 2
 
 // 首次用户操作时初始化 / 恢复音频上下文
 function initAudio() {
@@ -78,8 +80,9 @@ function sfxTone(type, from, to, dur, vol, delay = 0) {
   osc.type = type
   osc.frequency.setValueAtTime(Math.max(20, from), t0)
   if (to !== from) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t0 + dur)
+  const v = Math.min(1, vol * SFX_VOLUME)
   g.gain.setValueAtTime(0.0001, t0)
-  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.006)
+  g.gain.exponentialRampToValueAtTime(v, t0 + 0.006)
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
   osc.connect(g).connect(audioCtx.destination)
   osc.start(t0)
@@ -97,8 +100,9 @@ function sfxNoise(dur, vol, from, to, delay = 0) {
   f.frequency.setValueAtTime(Math.max(20, from), t0)
   f.frequency.exponentialRampToValueAtTime(Math.max(20, to), t0 + dur)
   const g = audioCtx.createGain()
+  const v = Math.min(1, vol * SFX_VOLUME)
   g.gain.setValueAtTime(0.0001, t0)
-  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.005)
+  g.gain.exponentialRampToValueAtTime(v, t0 + 0.005)
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
   src.connect(f).connect(g).connect(audioCtx.destination)
   src.start(t0)
@@ -292,6 +296,8 @@ const touchMove = { active: false, x: 0, y: 0, used: false, aim: 0 }
 // 右摇杆：控制炮筒朝向并持续开火
 const touchAim = { active: false, x: 0, y: 0, angle: 0, used: false }
 const keys = new Set()
+// PC 端按住的自定义鼠标按键（Mouse0 / Mouse1 / ...）
+const mouseHeld = new Set()
 const mouse = { x: 0, y: 0 }
 
 const BEST_KEY = 'tank_best_level'
@@ -741,6 +747,7 @@ function die() {
   armedSlot = -1
   sfx('death')
   keys.clear()
+  mouseHeld.clear()
   diedThisFrame = true
   if (deathLevelEl) deathLevelEl.textContent = `到达第 ${level} 关`
   if (deathScreenEl) deathScreenEl.classList.remove('hidden')
@@ -772,6 +779,7 @@ function backToMenu() {
   paused = false
   firing = false
   keys.clear()
+  mouseHeld.clear()
   totalTime = 0
   hp = maxHp()
   armedSlot = -1
@@ -1070,6 +1078,298 @@ function useItem(slot) {
   } else if (t === T.LASER) fireLaser()
 }
 
+// ---------- PC 按键自定义 ----------
+
+const PC_BIND_KEY = 'tank_pc_bindings_v1'
+const PC_BIND_DEFAULTS = {
+  forward: 'KeyW',
+  backward: 'KeyS',
+  reload: 'KeyR',
+  item1: 'KeyE',
+  item2: 'KeyD',
+  item3: 'KeyC',
+  pause: 'KeyL',
+  // 鼠标左键只是默认开火键，也可以改绑到键盘或其他鼠标键
+  fire: 'Mouse0',
+}
+const PC_ACTION_NAMES = {
+  forward: '前进',
+  backward: '后退',
+  reload: '换弹',
+  item1: '道具 1',
+  item2: '道具 2',
+  item3: '道具 3',
+  pause: '暂停',
+  fire: '开火',
+}
+const PC_ACTION_ORDER = ['forward', 'backward', 'reload', 'item1', 'item2', 'item3', 'pause', 'fire']
+// 这些键不参与自定义：Esc 用于取消，F11 固定为浏览器全屏
+const PC_MODIFIER_CODES = new Set([
+  'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight',
+])
+const PC_MOUSE_LABELS = {
+  Mouse0: '鼠标左键',
+  Mouse1: '鼠标中键',
+  Mouse2: '鼠标右键',
+  Mouse3: '鼠标侧键 1',
+  Mouse4: '鼠标侧键 2',
+}
+const PC_KEY_LABELS = {
+  Space: '空格',
+  Enter: '回车',
+  Tab: 'Tab',
+  Backspace: '退格',
+  Escape: 'Esc',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  ShiftLeft: '左 Shift',
+  ShiftRight: '右 Shift',
+  ControlLeft: '左 Ctrl',
+  ControlRight: '右 Ctrl',
+  AltLeft: '左 Alt',
+  AltRight: '右 Alt',
+  Insert: 'Insert',
+  Delete: 'Delete',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Backquote: '`',
+}
+const pcBindings = { ...PC_BIND_DEFAULTS }
+const pcBindScreenEl = document.getElementById('pcbind-screen')
+const pcBindGridEl = document.getElementById('pcbind-grid')
+const pcBindMsgEl = document.getElementById('pcbind-msg')
+const pcBindCloseBtn = document.getElementById('pcbind-close')
+const pcBindDoneBtn = document.getElementById('pcbind-done')
+const pcBindResetBtn = document.getElementById('pcbind-reset')
+const pcBindMenuBtn = document.getElementById('pcbind-menu-btn')
+const pcBindPauseBtn = document.getElementById('pcbind-pause-btn')
+let pcCapturing = null
+
+function pcKeyLabel(code) {
+  if (!code) return '未设置'
+  if (PC_MOUSE_LABELS[code]) return PC_MOUSE_LABELS[code]
+  if (code.startsWith('Key')) return code.slice(3)
+  if (code.startsWith('Digit')) return code.slice(5)
+  if (code.startsWith('Numpad')) return `小键盘 ${code.slice(6)}`
+  return PC_KEY_LABELS[code] || code
+}
+
+function pcValidCode(code) {
+  return typeof code === 'string' && /^[A-Za-z0-9]{1,32}$/.test(code)
+}
+
+function loadPcBindings() {
+  try {
+    const raw = localStorage.getItem(PC_BIND_KEY)
+    if (!raw) return
+    const data = JSON.parse(raw)
+    for (const action of PC_ACTION_ORDER) {
+      const code = data && data[action]
+      // 旧版本开火可能保存为空（当时鼠标左键固定开火），迁移为鼠标左键
+      if (action === 'fire' && code === '') {
+        pcBindings[action] = 'Mouse0'
+        continue
+      }
+      if (pcValidCode(code)) pcBindings[action] = code
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function savePcBindings() {
+  try {
+    localStorage.setItem(PC_BIND_KEY, JSON.stringify(pcBindings))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function setPcBindMessage(text) {
+  if (pcBindMsgEl) pcBindMsgEl.textContent = text || ''
+}
+
+function renderPcBindings() {
+  if (!pcBindGridEl) return
+  pcBindGridEl.innerHTML = PC_ACTION_ORDER.map((action) => {
+    const active = pcCapturing === action
+    const label = active ? '按下新按键…' : pcKeyLabel(pcBindings[action])
+    return `<div class="pcbind-row"><span class="pcbind-name">${PC_ACTION_NAMES[action]}</span><button class="pcbind-key${active ? ' capturing' : ''}" data-action="${action}" type="button">${label}</button></div>`
+  }).join('')
+}
+
+function openPcBindings() {
+  if (!pcBindScreenEl) return
+  pcCapturing = null
+  setPcBindMessage('')
+  renderPcBindings()
+  pcBindScreenEl.classList.remove('hidden')
+  keys.clear()
+  mouseHeld.clear()
+  firing = false
+  sfx('ui')
+}
+
+function closePcBindings() {
+  pcCapturing = null
+  if (pcBindScreenEl) pcBindScreenEl.classList.add('hidden')
+  sfx('ui')
+}
+
+function resetPcBindings() {
+  for (const action of PC_ACTION_ORDER) pcBindings[action] = PC_BIND_DEFAULTS[action]
+  pcCapturing = null
+  setPcBindMessage('')
+  savePcBindings()
+  renderPcBindings()
+  keys.clear()
+  mouseHeld.clear()
+  firing = false
+  sfx('ui')
+}
+
+// 捕获阶段优先处理：记录新按键，同时阻止游戏输入
+addEventListener(
+  'keydown',
+  (e) => {
+    if (!pcCapturing) {
+      if (pcBindScreenEl && !pcBindScreenEl.classList.contains('hidden') && e.code === 'Escape') {
+        closePcBindings()
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation()
+    if (e.code === 'Escape') {
+      pcCapturing = null
+      setPcBindMessage('')
+      renderPcBindings()
+      return
+    }
+    if (e.code === 'F11') {
+      setPcBindMessage('F11 固定用于全屏，不能修改')
+      return
+    }
+    if (PC_MODIFIER_CODES.has(e.code)) {
+      setPcBindMessage('请按下字母、数字或功能键')
+      return
+    }
+    const conflict = PC_ACTION_ORDER.find((action) => action !== pcCapturing && pcBindings[action] === e.code)
+    if (conflict) {
+      setPcBindMessage(`「${pcKeyLabel(e.code)}」已被「${PC_ACTION_NAMES[conflict]}」使用`)
+      return
+    }
+    pcBindings[pcCapturing] = e.code
+    pcCapturing = null
+    keys.clear()
+    firing = false
+    savePcBindings()
+    setPcBindMessage('')
+    renderPcBindings()
+    sfx('ui')
+  },
+  true
+)
+
+// 捕获鼠标按键：所有功能都可以绑定任意鼠标键（左键 / 中键 / 右键 / 侧键）
+addEventListener(
+  'mousedown',
+  (e) => {
+    if (!pcCapturing) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation()
+    const code = 'Mouse' + e.button
+    const conflict = PC_ACTION_ORDER.find((action) => action !== pcCapturing && pcBindings[action] === code)
+    if (conflict) {
+      setPcBindMessage(`「${pcKeyLabel(code)}」已被「${PC_ACTION_NAMES[conflict]}」使用`)
+      return
+    }
+    pcBindings[pcCapturing] = code
+    pcCapturing = null
+    keys.clear()
+    mouseHeld.clear()
+    firing = false
+    savePcBindings()
+    setPcBindMessage('')
+    renderPcBindings()
+    sfx('ui')
+  },
+  true
+)
+
+// 屏蔽鼠标按键的浏览器默认行为：右键菜单、中键滚动、侧键前进 / 后退
+addEventListener(
+  'mousedown',
+  (e) => {
+    if (e.button !== 0) e.preventDefault()
+  },
+  true
+)
+addEventListener(
+  'mouseup',
+  (e) => {
+    if (e.button !== 0) e.preventDefault()
+  },
+  true
+)
+addEventListener(
+  'auxclick',
+  (e) => {
+    if (e.button !== 0) e.preventDefault()
+  },
+  true
+)
+addEventListener('contextmenu', (e) => e.preventDefault(), true)
+
+// 屏蔽双击 / 拖拽选中文字、拖放，以及右键拖动时的浏览器手势
+addEventListener('selectstart', (e) => e.preventDefault(), true)
+addEventListener('dragstart', (e) => e.preventDefault(), true)
+addEventListener('dblclick', (e) => e.preventDefault(), true)
+addEventListener(
+  'mousemove',
+  (e) => {
+    if ((e.buttons & 2) !== 0) e.preventDefault()
+  },
+  { capture: true, passive: false }
+)
+
+if (pcBindGridEl) {
+  pcBindGridEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.pcbind-key')
+    if (!btn) return
+    const action = btn.dataset.action
+    if (!PC_ACTION_NAMES[action]) return
+    pcCapturing = pcCapturing === action ? null : action
+    setPcBindMessage(pcCapturing ? `请按下「${PC_ACTION_NAMES[action]}」的新按键（键盘或鼠标）` : '')
+    renderPcBindings()
+    sfx('ui')
+  })
+}
+if (pcBindCloseBtn) pcBindCloseBtn.addEventListener('click', closePcBindings)
+if (pcBindDoneBtn) pcBindDoneBtn.addEventListener('click', closePcBindings)
+if (pcBindResetBtn) pcBindResetBtn.addEventListener('click', resetPcBindings)
+if (pcBindMenuBtn) pcBindMenuBtn.addEventListener('click', openPcBindings)
+if (pcBindPauseBtn) pcBindPauseBtn.addEventListener('click', openPcBindings)
+loadPcBindings()
+
 // ---------- 输入 ----------
 
 // 暂停菜单：L 打开/关闭
@@ -1078,6 +1378,7 @@ function togglePause() {
   paused = !paused
   firing = false
   keys.clear()
+  mouseHeld.clear()
   sfx('ui')
   if (pauseScreenEl) {
     if (paused) pauseScreenEl.classList.remove('hidden')
@@ -1108,25 +1409,45 @@ for (let i = 0; i < pcSlotEls.length; i++) {
 }
 
 addEventListener('keydown', (e) => {
+  // 键位编辑时屏蔽游戏按键，Esc 退出编辑
+  if (layoutEditorEl && !layoutEditorEl.classList.contains('hidden')) {
+    if (e.code === 'Escape') closeLayoutEditor()
+    return
+  }
+  // 教程打开时屏蔽游戏按键，Esc 可关闭
+  if (tutorialScreenEl && !tutorialScreenEl.classList.contains('hidden')) {
+    if (e.code === 'Escape') closeTutorial()
+    return
+  }
+  if (pcBindScreenEl && !pcBindScreenEl.classList.contains('hidden')) return
   if (!started) return
   if (dead || transition > 0) return
-  if (e.code === 'KeyL' && !e.repeat) {
+  if (e.code === pcBindings.pause && !e.repeat) {
     togglePause()
     return
   }
   if (paused) return
-  if (e.code === 'KeyW' || e.code === 'KeyS') {
+  if (e.code === pcBindings.forward || e.code === pcBindings.backward) {
     keys.add(e.code)
     e.preventDefault()
   }
-  if (e.code === 'KeyR' && !e.repeat) startReload()
-  if (e.code === 'KeyE' && !e.repeat) useItem(0)
-  if (e.code === 'KeyD' && !e.repeat) useItem(1)
-  if (e.code === 'KeyC' && !e.repeat) useItem(2)
+  // 可选的键盘开火键；鼠标左键仍可开火
+  if (pcBindings.fire && e.code === pcBindings.fire && !e.repeat) {
+    firing = true
+    e.preventDefault()
+  }
+  if (e.code === pcBindings.reload && !e.repeat) startReload()
+  if (e.code === pcBindings.item1 && !e.repeat) useItem(0)
+  if (e.code === pcBindings.item2 && !e.repeat) useItem(1)
+  if (e.code === pcBindings.item3 && !e.repeat) useItem(2)
 })
-addEventListener('keyup', (e) => keys.delete(e.code))
+addEventListener('keyup', (e) => {
+  keys.delete(e.code)
+  if (pcBindings.fire && e.code === pcBindings.fire) firing = false
+})
 addEventListener('blur', () => {
   keys.clear()
+  mouseHeld.clear()
   firing = false
 })
 // 离开页面时保留累计游玩时间
@@ -1142,19 +1463,64 @@ function setMouseFromEvent(e) {
 }
 
 canvas.addEventListener('mousemove', setMouseFromEvent)
+// 鼠标按下只更新瞄准位置，开火由自定义按键决定
 canvas.addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return
-  if (!canControl()) return
   setMouseFromEvent(e)
-  firing = true
   e.preventDefault()
 })
-canvas.addEventListener('mouseleave', () => {
-  firing = false
-})
-addEventListener('mouseup', () => {
-  firing = false
-})
+
+// PC：所有功能都可以绑定鼠标按键
+function pcActionForMouse(button) {
+  return PC_ACTION_ORDER.find((action) => pcBindings[action] === 'Mouse' + button) || null
+}
+
+addEventListener(
+  'mousedown',
+  (e) => {
+    if (pcCapturing) return
+    if (pcBindScreenEl && !pcBindScreenEl.classList.contains('hidden')) return
+    if (isLayoutEditing()) return
+    if (tutorialScreenEl && !tutorialScreenEl.classList.contains('hidden')) return
+    if (!started || dead || transition > 0) return
+    if (e.target && e.target.closest && e.target.closest('.pause-screen, .death-screen, .menu-screen, .help-screen')) return
+
+    const code = 'Mouse' + e.button
+    const action = pcActionForMouse(e.button)
+
+    if (action === 'pause') {
+      togglePause()
+      e.preventDefault()
+      return
+    }
+    if (paused || !action) return
+    // 开火只在游戏画布上响应，避免点击 HUD 时误开火
+    if (action === 'fire' && e.target !== canvas) return
+
+    mouseHeld.add(code)
+    if (e.target === canvas) setMouseFromEvent(e)
+
+    if (action === 'fire') firing = true
+    else if (action === 'reload') startReload()
+    else if (action === 'item1') useItem(0)
+    else if (action === 'item2') useItem(1)
+    else if (action === 'item3') useItem(2)
+    // forward / backward 由 mouseHeld 在 update 中持续判断
+
+    e.preventDefault()
+  },
+  true
+)
+
+addEventListener(
+  'mouseup',
+  (e) => {
+    const code = 'Mouse' + e.button
+    if (!mouseHeld.has(code)) return
+    mouseHeld.delete(code)
+    if (pcBindings.fire === code) firing = false
+  },
+  true
+)
 
 // ---------- 手机端触控 ----------
 
@@ -1379,6 +1745,302 @@ for (let i = 0; i < mobileSlotEls.length; i++) {
       useItem(i)
     }
     e.preventDefault()
+  })
+}
+
+// ---------- 手机键位自定义 / 两侧图例收缩 ----------
+
+const MOBILE_LAYOUT_KEY = 'tank_mobile_layout_v1'
+const LEGEND_COLLAPSE_KEY = 'tank_legend_collapsed_v1'
+const layoutWidgets = {
+  joystick: document.getElementById('joystick'),
+  fire: document.getElementById('aim-stick'),
+  reload: document.getElementById('reload-btn'),
+  slotE: document.getElementById('m-slot-e'),
+  slotD: document.getElementById('m-slot-d'),
+  slotC: document.getElementById('m-slot-c'),
+  hp: document.getElementById('m-hp'),
+  ammo: document.getElementById('m-ammo'),
+  time: document.getElementById('m-time'),
+}
+const layoutBtn = document.getElementById('layout-btn')
+const layoutMenuBtn = document.getElementById('layout-menu-btn')
+const layoutEditorEl = document.getElementById('layout-editor')
+const layoutDoneBtn = document.getElementById('layout-done')
+const layoutResetBtn = document.getElementById('layout-reset')
+const layoutPicksEl = document.getElementById('layout-picks')
+const layoutHintEl = document.getElementById('layout-hint')
+// 每个控件的位移（相对原位置的 vw / vh 百分比）
+const layoutPos = {}
+let layoutDrag = null
+let layoutSelected = null
+const layoutZHosts = new Set()
+// 从主界面进入编辑时暂时隐藏主界面，完成后恢复
+let layoutFromMenu = false
+
+function layoutClamp(v, min, max) {
+  return Math.max(min, Math.min(max, v))
+}
+
+function applyWidgetLayout(key) {
+  const el = layoutWidgets[key]
+  if (!el) return
+  const p = layoutPos[key]
+  if (!p || (!p.x && !p.y)) {
+    el.style.transform = ''
+    return
+  }
+  el.style.transform = `translate(${p.x.toFixed(2)}vw, ${p.y.toFixed(2)}vh)`
+}
+
+function applyMobileLayout() {
+  for (const key of Object.keys(layoutWidgets)) applyWidgetLayout(key)
+}
+
+function renderLayoutPicks() {
+  if (!layoutPicksEl) return
+  layoutPicksEl.innerHTML = Object.keys(layoutWidgets).map((key) => {
+    const el = layoutWidgets[key]
+    if (!el) return ''
+    const label = el.dataset.layoutLabel || key
+    return `<button class="layout-pick${layoutSelected === key ? ' active' : ''}" data-pick="${key}" type="button">${label}</button>`
+  }).join('')
+}
+
+function clearLayoutSelection() {
+  if (layoutSelected) {
+    const el = layoutWidgets[layoutSelected]
+    if (el) {
+      el.classList.remove('layout-selected')
+      el.style.zIndex = ''
+    }
+  }
+  layoutSelected = null
+  for (const host of layoutZHosts) host.style.zIndex = ''
+  layoutZHosts.clear()
+  if (layoutHintEl) layoutHintEl.textContent = '拖动控件调整位置，或点下方名称选择'
+  renderLayoutPicks()
+}
+
+// 选中控件并抬到最上层，避免被其他 UI 盖住后无法拖动
+function selectLayoutWidget(key) {
+  const el = layoutWidgets[key]
+  if (!el) return
+  clearLayoutSelection()
+  layoutSelected = key
+  el.classList.add('layout-selected')
+  const host = el.closest('.m-hud, .m-controls') || el
+  host.style.zIndex = '210'
+  layoutZHosts.add(host)
+  el.style.zIndex = '220'
+  if (layoutHintEl) layoutHintEl.textContent = `已选中「${el.dataset.layoutLabel || key}」，拖动它调整位置`
+  renderLayoutPicks()
+}
+
+function saveMobileLayout() {
+  try {
+    localStorage.setItem(MOBILE_LAYOUT_KEY, JSON.stringify(layoutPos))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+// 读取上次保存的键位
+try {
+  const raw = localStorage.getItem(MOBILE_LAYOUT_KEY)
+  if (raw) {
+    const data = JSON.parse(raw)
+    for (const key of Object.keys(layoutWidgets)) {
+      const v = data && data[key]
+      if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) {
+        layoutPos[key] = { x: layoutClamp(v.x, -60, 60), y: layoutClamp(v.y, -60, 60) }
+      }
+    }
+  }
+} catch {
+  /* 忽略 */
+}
+applyMobileLayout()
+
+function isLayoutEditing() {
+  return !!layoutEditorEl && !layoutEditorEl.classList.contains('hidden')
+}
+
+function openLayoutEditor(fromMenu = false) {
+  if (!layoutEditorEl) return
+  layoutFromMenu = !!fromMenu
+  if (layoutFromMenu && menuScreenEl) menuScreenEl.classList.add('hidden')
+  layoutEditorEl.classList.remove('hidden')
+  document.body.classList.add('layout-edit')
+  applyMobileLayout()
+  clearLayoutSelection()
+  sfx('ui')
+}
+
+function finishLayoutDrag() {
+  if (!layoutDrag) return
+  const { el, pointerId } = layoutDrag
+  if (el) {
+    el.classList.remove('dragging')
+    try {
+      el.releasePointerCapture(pointerId)
+    } catch {
+      /* 忽略 */
+    }
+  }
+  layoutDrag = null
+  saveMobileLayout()
+}
+
+function closeLayoutEditor() {
+  finishLayoutDrag()
+  clearLayoutSelection()
+  const fromMenu = layoutFromMenu
+  layoutFromMenu = false
+  if (layoutEditorEl) layoutEditorEl.classList.add('hidden')
+  document.body.classList.remove('layout-edit')
+  if (fromMenu && menuScreenEl) {
+    menuScreenEl.classList.remove('hidden')
+    updateMenuStats()
+  }
+  saveMobileLayout()
+  sfx('ui')
+}
+
+// 捕获阶段拦截控件自身的触摸操作，只做拖动
+function onLayoutPointerDown(e) {
+  if (!isLayoutEditing()) return
+  const el = e.target && e.target.closest ? e.target.closest('[data-layout-key]') : null
+  if (!el) return
+  const key = el.dataset.layoutKey
+  if (!layoutWidgets[key]) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.stopImmediatePropagation) e.stopImmediatePropagation()
+  selectLayoutWidget(key)
+  const rect = el.getBoundingClientRect()
+  const p = layoutPos[key] || { x: 0, y: 0 }
+  layoutDrag = {
+    key,
+    el,
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    startPX: p.x,
+    startPY: p.y,
+    rect,
+    vw: innerWidth,
+    vh: innerHeight,
+  }
+  el.classList.add('dragging')
+  try {
+    el.setPointerCapture(e.pointerId)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function onLayoutPointerMove(e) {
+  if (!layoutDrag) return
+  e.preventDefault()
+  const d = layoutDrag
+  const dx = e.clientX - d.startX
+  const dy = e.clientY - d.startY
+  // 限制在屏幕内，避免把控件拖出可视区域
+  const margin = 4
+  const minDx = margin - d.rect.left
+  const maxDx = d.vw - margin - d.rect.right
+  const minDy = margin - d.rect.top
+  const maxDy = d.vh - margin - d.rect.bottom
+  const cdx = layoutClamp(dx, minDx, maxDx)
+  const cdy = layoutClamp(dy, minDy, maxDy)
+  layoutPos[d.key] = {
+    x: layoutClamp(d.startPX + (cdx / d.vw) * 100, -60, 60),
+    y: layoutClamp(d.startPY + (cdy / d.vh) * 100, -60, 60),
+  }
+  applyWidgetLayout(d.key)
+}
+
+function onLayoutPointerUp(e) {
+  if (!layoutDrag) return
+  if (e && e.pointerId != null && layoutDrag.pointerId != null && e.pointerId !== layoutDrag.pointerId) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.stopImmediatePropagation) e.stopImmediatePropagation()
+  finishLayoutDrag()
+}
+
+addEventListener('pointerdown', onLayoutPointerDown, true)
+addEventListener('pointermove', onLayoutPointerMove, { capture: true, passive: false })
+addEventListener('pointerup', onLayoutPointerUp, true)
+addEventListener('pointercancel', onLayoutPointerUp, true)
+
+if (layoutBtn) {
+  layoutBtn.addEventListener('click', () => {
+    if (!started) return
+    openLayoutEditor(false)
+  })
+}
+if (layoutMenuBtn) {
+  layoutMenuBtn.addEventListener('click', () => openLayoutEditor(true))
+}
+if (layoutDoneBtn) layoutDoneBtn.addEventListener('click', closeLayoutEditor)
+if (layoutResetBtn) {
+  layoutResetBtn.addEventListener('click', () => {
+    for (const key of Object.keys(layoutWidgets)) delete layoutPos[key]
+    applyMobileLayout()
+    saveMobileLayout()
+    sfx('ui')
+  })
+}
+if (layoutPicksEl) {
+  layoutPicksEl.addEventListener('click', (e) => {
+    const pick = e.target.closest('.layout-pick')
+    if (!pick) return
+    const key = pick.dataset.pick
+    if (!layoutWidgets[key]) return
+    if (layoutSelected === key) clearLayoutSelection()
+    else selectLayoutWidget(key)
+    sfx('ui')
+  })
+}
+
+// 两侧图例收缩
+const legendState = { left: false, right: false }
+try {
+  const raw = localStorage.getItem(LEGEND_COLLAPSE_KEY)
+  if (raw) {
+    const data = JSON.parse(raw)
+    legendState.left = !!data.left
+    legendState.right = !!data.right
+  }
+} catch {
+  /* 忽略 */
+}
+
+function applyLegendState() {
+  for (const side of ['left', 'right']) {
+    const box = document.getElementById(`m-side-${side}`)
+    if (!box) continue
+    box.classList.toggle('collapsed', !!legendState[side])
+    const head = box.querySelector('.m-side-head')
+    if (head) head.setAttribute('aria-expanded', String(!legendState[side]))
+  }
+}
+applyLegendState()
+
+for (const head of document.querySelectorAll('.m-side-head')) {
+  head.addEventListener('click', () => {
+    const side = head.dataset.side
+    if (side !== 'left' && side !== 'right') return
+    legendState[side] = !legendState[side]
+    applyLegendState()
+    try {
+      localStorage.setItem(LEGEND_COLLAPSE_KEY, JSON.stringify(legendState))
+    } catch {
+      /* 忽略 */
+    }
+    sfx('ui')
   })
 }
 
@@ -2127,7 +2789,9 @@ function update(dt) {
   // 炮筒方向：右摇杆独立控制；还没用过时跟随车体
   player.turret = touchAim.used ? touchAim.angle : player.angle
 
-  const dir = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0)
+  const forwardDown = keys.has(pcBindings.forward) || mouseHeld.has(pcBindings.forward)
+  const backwardDown = keys.has(pcBindings.backward) || mouseHeld.has(pcBindings.backward)
+  const dir = (forwardDown ? 1 : 0) - (backwardDown ? 1 : 0)
   if (useStick && stickMag > 0.1) {
     const speed = player.speed * (slowTimer > 0 ? 0.2 : 1) * Math.min(1, stickMag)
     const step = speed * dt
@@ -2688,6 +3352,7 @@ function frame(now) {
   update(dt)
   updateTrophy(dt)
   draw(now)
+  renderTutorialScene(now)
   requestAnimationFrame(frame)
 }
 
@@ -2698,6 +3363,18 @@ const helpScreenEl = document.getElementById('help-screen')
 const startBtn = document.getElementById('start-btn')
 const helpBtn = document.getElementById('help-btn')
 const helpBackBtn = document.getElementById('help-back')
+const tutorialScreenEl = document.getElementById('tutorial-screen')
+const tutorialBodyEl = document.getElementById('tutorial-body')
+const tutorialStepTitleEl = document.getElementById('tutorial-step-title')
+const tutorialStepTextEl = document.getElementById('tutorial-step-text')
+const tutorialDotsEl = document.getElementById('tutorial-dots')
+const tutorialCanvasEl = document.getElementById('tutorial-canvas')
+const tutorialCtx = tutorialCanvasEl ? tutorialCanvasEl.getContext('2d') : null
+const tutorialBtn = document.getElementById('tutorial-btn')
+const tutorialFromPauseBtn = document.getElementById('tutorial-from-pause')
+const tutorialCloseBtn = document.getElementById('tutorial-close')
+const tutorialPrevBtn = document.getElementById('tutorial-prev')
+const tutorialNextBtn = document.getElementById('tutorial-next')
 const menuBestEl = document.getElementById('menu-best')
 const menuBestTimeEl = document.getElementById('menu-best-time')
 const menuTotalTimeEl = document.getElementById('menu-total-time')
@@ -2742,6 +3419,822 @@ if (helpBackBtn) {
   })
 }
 if (menuBestEl) updateMenuStats()
+
+// ---------- 新手教程 ----------
+const TUTORIAL_STEPS = [
+  {
+    title: '目标：开进金色终点',
+    html: `
+      <p class="tutorial-text">驾驶坦克穿过随机生成的迷宫，走进<b>金色终点</b>即可进入下一关。每关的地图、敌人和道具都会重新随机。</p>
+      <p class="tutorial-text">生命最多 3 点且<b>跨关保留</b>；掉进坑里会直接死亡，生命归零本局结束。</p>`,
+  },
+  {
+    title: '移动：车头跟着方向走',
+    html: `
+      <p class="tutorial-text">电脑：<kbd>W</kbd> 前进、<kbd>S</kbd> 后退，车头会朝鼠标方向转动。</p>
+      <p class="tutorial-text">手机：拖动左下角摇杆移动并转向，车体与炮筒相互独立，可以边跑边打。</p>`,
+  },
+  {
+    title: '射击：瞄准后开火',
+    html: `
+      <p class="tutorial-text">电脑：移动鼠标瞄准，按住<b>鼠标左键</b>连续开火，子弹射程 7 格。</p>
+      <p class="tutorial-text">手机：按住并拖动右侧摇杆瞄准炮筒，<b>松手发射一发</b>。</p>
+      <p class="tutorial-text">弹夹 5 发，按 <kbd>R</kbd> 或点「换弹」键换弹（1.5 秒），打空后会自动换弹。</p>`,
+  },
+  {
+    title: '道具：走过拾取，按格使用',
+    html: `
+      <p class="tutorial-text">每关场上随机刷新 2 个道具，开过去即可拾取，按 <kbd>E</kbd> → <kbd>D</kbd> → <kbd>C</kbd> 顺序放进第一个空格；三格满了就不能再捡。</p>
+      <p class="tutorial-text">电脑按 <kbd>E</kbd> / <kbd>D</kbd> / <kbd>C</kbd> 或点击地图下方道具格使用；手机点按道具键使用，向左滑动丢弃。</p>
+      <p class="tutorial-text">方向类道具（闪现 / 重炮 / 推箱 / 激光）：选中后拖动右摇杆瞄准，松手释放。</p>`,
+  },
+  {
+    title: '场景：机关与障碍',
+    html: `
+      <p class="tutorial-text">墙和箱子会挡住子弹，箱子可以打碎；推箱可以被推动，也能推进坑里填出路面。</p>
+      <p class="tutorial-text">踩下<b>机关开关</b>会打开本关所有机关门；机关门打开前会挡路，用重炮也能直接摧毁。</p>`,
+  },
+  {
+    title: '敌人与 BOSS',
+    html: `
+      <p class="tutorial-text">近战怪撞上坦克、重叠过半会直接致命；远程怪会在 4 格内射击，中 3 发死亡。</p>
+      <p class="tutorial-text">每 5 关出现一次 BOSS，会发射穿墙激光并制造坑洞；击杀后掉落随机道具，还有机会获得颜色或配件。</p>`,
+  },
+  {
+    title: '成长：改装与纪录',
+    html: `
+      <p class="tutorial-text">配件可在主界面「坦克改装」中升级<b>射程 / 弹夹 / 移速 / 血量</b>，每项最高 10 级。</p>
+      <p class="tutorial-text">最高纪录、配件、奖杯和坦克颜色都会保存在本机。想回顾操作时，随时从主菜单或暂停菜单再次打开本教程。</p>`,
+  },
+]
+
+let tutorialStep = 0
+// 从暂停菜单打开时，关闭教程要回到暂停界面而不是直接开局
+let tutorialFromPause = false
+
+function renderTutorial() {
+  const step = TUTORIAL_STEPS[tutorialStep]
+  if (!step) return
+  if (tutorialStepTitleEl) tutorialStepTitleEl.textContent = step.title
+  if (tutorialStepTextEl) tutorialStepTextEl.innerHTML = step.html
+  if (tutorialBodyEl) tutorialBodyEl.scrollTop = 0
+  renderTutorialScene(performance.now())
+  if (tutorialDotsEl) {
+    tutorialDotsEl.innerHTML = TUTORIAL_STEPS.map(
+      (_, i) =>
+        `<button class="tutorial-dot${i === tutorialStep ? ' active' : ''}" data-step="${i}" type="button" aria-label="第 ${i + 1} 步"></button>`
+    ).join('')
+  }
+  if (tutorialPrevBtn) tutorialPrevBtn.disabled = tutorialStep === 0
+  if (tutorialNextBtn) {
+    const last = tutorialStep === TUTORIAL_STEPS.length - 1
+    tutorialNextBtn.textContent = last ? (tutorialFromPause ? '返回游戏' : '开始游戏') : '下一步'
+  }
+}
+
+function openTutorial(fromPause = false) {
+  tutorialFromPause = fromPause
+  tutorialStep = 0
+  if (tutorialScreenEl) tutorialScreenEl.classList.remove('hidden')
+  renderTutorial()
+  sfx('ui')
+}
+
+function closeTutorial() {
+  if (tutorialScreenEl) tutorialScreenEl.classList.add('hidden')
+  sfx('ui')
+}
+
+function tutorialPrev() {
+  if (tutorialStep <= 0) return
+  tutorialStep--
+  renderTutorial()
+  sfx('ui')
+}
+
+function tutorialNext() {
+  if (tutorialStep < TUTORIAL_STEPS.length - 1) {
+    tutorialStep++
+    renderTutorial()
+    sfx('ui')
+    return
+  }
+  // 最后一步：主菜单进入则直接开始游戏；暂停进入则回到暂停界面
+  if (tutorialScreenEl) tutorialScreenEl.classList.add('hidden')
+  if (tutorialFromPause) {
+    tutorialFromPause = false
+    sfx('ui')
+  } else {
+    startGame()
+  }
+}
+
+if (tutorialBtn) tutorialBtn.addEventListener('click', () => openTutorial(false))
+if (tutorialFromPauseBtn) tutorialFromPauseBtn.addEventListener('click', () => openTutorial(true))
+if (tutorialCloseBtn) tutorialCloseBtn.addEventListener('click', closeTutorial)
+if (tutorialPrevBtn) tutorialPrevBtn.addEventListener('click', tutorialPrev)
+if (tutorialNextBtn) tutorialNextBtn.addEventListener('click', tutorialNext)
+if (tutorialDotsEl) {
+  tutorialDotsEl.addEventListener('click', (e) => {
+    const dot = e.target.closest('.tutorial-dot')
+    if (!dot) return
+    tutorialStep = Number(dot.dataset.step) || 0
+    renderTutorial()
+    sfx('ui')
+  })
+}
+
+// ---------- 新手教程：每一步的独立场景 ----------
+const SCENE_W = 720
+const SCENE_H = 260
+const SCENE_SCALE = 2 // 按 2 倍分辨率绘制，保证高分屏清晰
+
+function sceneBackdrop(cx) {
+  const g = cx.createLinearGradient(0, 0, 0, SCENE_H)
+  g.addColorStop(0, '#222a36')
+  g.addColorStop(1, '#141920')
+  cx.fillStyle = g
+  cx.fillRect(0, 0, SCENE_W, SCENE_H)
+  const rg = cx.createRadialGradient(SCENE_W / 2, SCENE_H / 2, 60, SCENE_W / 2, SCENE_H / 2, 430)
+  rg.addColorStop(0, 'rgba(0,0,0,0)')
+  rg.addColorStop(1, 'rgba(0,0,0,0.34)')
+  cx.fillStyle = rg
+  cx.fillRect(0, 0, SCENE_W, SCENE_H)
+}
+
+function sceneFloor(cx, x, y, cols, rows, s) {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      cx.fillStyle = (r + c) % 2 ? '#262e3a' : '#232a34'
+      cx.fillRect(x + c * s, y + r * s, s, s)
+    }
+  }
+  cx.strokeStyle = 'rgba(255,255,255,0.06)'
+  cx.lineWidth = 1
+  cx.strokeRect(x + 0.5, y + 0.5, cols * s - 1, rows * s - 1)
+}
+
+function sceneRoundRect(cx, x, y, w, h, r) {
+  cx.beginPath()
+  cx.moveTo(x + r, y)
+  cx.arcTo(x + w, y, x + w, y + h, r)
+  cx.arcTo(x + w, y + h, x, y + h, r)
+  cx.arcTo(x, y + h, x, y, r)
+  cx.arcTo(x, y, x + w, y, r)
+  cx.closePath()
+}
+
+function sceneLabel(cx, text, x, y, color = '#8fa4b8', font = '600 13px "Microsoft YaHei", sans-serif', align = 'center') {
+  cx.fillStyle = color
+  cx.font = font
+  cx.textAlign = align
+  cx.textBaseline = 'middle'
+  cx.fillText(text, x, y)
+}
+
+function sceneArrow(cx, x1, y1, x2, y2, color, width = 2.5, dash = []) {
+  const a = Math.atan2(y2 - y1, x2 - x1)
+  const head = 8
+  cx.save()
+  cx.strokeStyle = color
+  cx.fillStyle = color
+  cx.lineWidth = width
+  cx.setLineDash(dash)
+  cx.beginPath()
+  cx.moveTo(x1, y1)
+  cx.lineTo(x2 - Math.cos(a) * head * 0.7, y2 - Math.sin(a) * head * 0.7)
+  cx.stroke()
+  cx.setLineDash([])
+  cx.beginPath()
+  cx.moveTo(x2, y2)
+  cx.lineTo(x2 - Math.cos(a - 0.42) * head, y2 - Math.sin(a - 0.42) * head)
+  cx.lineTo(x2 - Math.cos(a + 0.42) * head, y2 - Math.sin(a + 0.42) * head)
+  cx.closePath()
+  cx.fill()
+  cx.restore()
+}
+
+// 场景坦克：沿用游戏内的造型与当前皮肤
+function sceneTank(cx, x, y, s, angle = 0, turret = angle) {
+  const pal = tankPalette()
+  const k = s / 32
+
+  cx.save()
+  cx.translate(x, y)
+  cx.scale(k, k)
+  cx.rotate(angle)
+  cx.fillStyle = '#2b3138'
+  sceneRoundRect(cx, -14, -12, 28, 7, 3)
+  cx.fill()
+  sceneRoundRect(cx, -14, 5, 28, 7, 3)
+  cx.fill()
+  cx.fillStyle = pal.body
+  cx.strokeStyle = pal.stroke
+  cx.lineWidth = 1.5
+  sceneRoundRect(cx, -13, -8, 26, 16, 4)
+  cx.fill()
+  cx.stroke()
+  cx.restore()
+
+  cx.save()
+  cx.translate(x, y)
+  cx.scale(k, k)
+  cx.rotate(turret)
+  cx.fillStyle = pal.barrel
+  cx.strokeStyle = pal.stroke
+  cx.lineWidth = 1.5
+  sceneRoundRect(cx, 6, -3, 17, 6, 2)
+  cx.fill()
+  cx.stroke()
+  cx.beginPath()
+  cx.arc(0, 0, 7, 0, Math.PI * 2)
+  cx.fillStyle = pal.turret
+  cx.fill()
+  cx.strokeStyle = pal.stroke
+  cx.stroke()
+  cx.restore()
+}
+
+function sceneKey(cx, label, x, y, w = 32, h = 26) {
+  sceneRoundRect(cx, x - w / 2, y - h / 2, w, h, 5)
+  cx.fillStyle = 'rgba(255,255,255,0.1)'
+  cx.fill()
+  cx.strokeStyle = 'rgba(255,255,255,0.24)'
+  cx.lineWidth = 1.2
+  cx.stroke()
+  sceneLabel(cx, label, x, y + 1, '#eaf2fa', '700 13px Consolas, monospace')
+}
+
+function sceneStartRing(cx, x, y, r = 20) {
+  cx.beginPath()
+  cx.arc(x, y, r, 0, Math.PI * 2)
+  cx.strokeStyle = 'rgba(120,220,140,0.8)'
+  cx.lineWidth = 2
+  cx.setLineDash([4, 3])
+  cx.stroke()
+  cx.setLineDash([])
+}
+
+function sceneGoalRing(cx, x, y, r = 15) {
+  cx.beginPath()
+  cx.arc(x, y, r, 0, Math.PI * 2)
+  cx.fillStyle = 'rgba(255,205,90,0.15)'
+  cx.fill()
+  cx.strokeStyle = 'rgba(255,205,90,0.95)'
+  cx.lineWidth = 2.5
+  cx.stroke()
+  cx.beginPath()
+  cx.arc(x, y, r * 0.55, 0, Math.PI * 2)
+  cx.strokeStyle = 'rgba(255,229,160,0.85)'
+  cx.lineWidth = 1.5
+  cx.stroke()
+}
+
+function scenePitTile(cx, x, y, s) {
+  cx.fillStyle = '#10131a'
+  cx.beginPath()
+  cx.arc(x + s / 2, y + s / 2, s * 0.33, 0, Math.PI * 2)
+  cx.fill()
+  cx.strokeStyle = '#080a0e'
+  cx.lineWidth = 2
+  cx.stroke()
+}
+
+function sceneBoxTile(cx, x, y, s) {
+  const m = 4
+  cx.fillStyle = '#a8763f'
+  cx.fillRect(x + m, y + m, s - m * 2, s - m * 2)
+  cx.strokeStyle = '#7b5226'
+  cx.lineWidth = 2
+  cx.strokeRect(x + m + 1, y + m + 1, s - m * 2 - 2, s - m * 2 - 2)
+  cx.strokeStyle = '#8a5f2d'
+  cx.lineWidth = 1.5
+  cx.beginPath()
+  cx.moveTo(x + m + 5, y + m + 5)
+  cx.lineTo(x + s - m - 5, y + s - m - 5)
+  cx.moveTo(x + s - m - 5, y + m + 5)
+  cx.lineTo(x + m + 5, y + s - m - 5)
+  cx.stroke()
+}
+
+function sceneWallTile(cx, x, y, s) {
+  cx.fillStyle = '#3f4959'
+  cx.fillRect(x, y, s, s)
+  cx.strokeStyle = '#333c49'
+  cx.lineWidth = 2
+  cx.strokeRect(x + 1, y + 1, s - 2, s - 2)
+}
+
+function sceneCrateTile(cx, x, y, s) {
+  const m = 4
+  cx.fillStyle = '#6e7f96'
+  cx.fillRect(x + m, y + m, s - m * 2, s - m * 2)
+  cx.strokeStyle = '#46566b'
+  cx.lineWidth = 2
+  cx.strokeRect(x + m + 1, y + m + 1, s - m * 2 - 2, s - m * 2 - 2)
+  cx.strokeStyle = '#8497ad'
+  cx.lineWidth = 1.5
+  cx.beginPath()
+  cx.moveTo(x + m + 3, y + s / 2 - 4)
+  cx.lineTo(x + s - m - 3, y + s / 2 - 4)
+  cx.moveTo(x + m + 3, y + s / 2 + 4)
+  cx.lineTo(x + s - m - 3, y + s / 2 + 4)
+  cx.stroke()
+}
+
+function sceneSwitch(cx, x, y, time) {
+  const pulse = 0.5 + 0.5 * Math.sin(time / 300)
+  cx.beginPath()
+  cx.arc(x, y, 13, 0, Math.PI * 2)
+  cx.fillStyle = 'rgba(30,107,70,0.9)'
+  cx.fill()
+  cx.strokeStyle = `rgba(120,240,150,${0.55 + 0.45 * pulse})`
+  cx.lineWidth = 2.5
+  cx.stroke()
+}
+
+function sceneDoor(cx, x, y, s, open) {
+  if (open) {
+    cx.fillStyle = '#3a4453'
+    cx.fillRect(x, y + 3, 5, s - 6)
+    cx.fillRect(x + s - 5, y + 3, 5, s - 6)
+    cx.fillStyle = 'rgba(67,214,201,0.1)'
+    cx.fillRect(x + 4, y + 3, s - 8, s - 6)
+    cx.strokeStyle = 'rgba(67,214,201,0.55)'
+    cx.lineWidth = 1.5
+    cx.strokeRect(x + 1.5, y + 1.5, s - 3, s - 3)
+    return
+  }
+  const m = 2
+  cx.fillStyle = '#b8514b'
+  cx.fillRect(x + m, y + m, s - m * 2, s - m * 2)
+  cx.strokeStyle = '#7e332f'
+  cx.lineWidth = 2
+  cx.strokeRect(x + m + 1, y + m + 1, s - m * 2 - 2, s - m * 2 - 2)
+  cx.beginPath()
+  for (let i = 1; i <= 3; i++) {
+    const lx = x + m + ((s - m * 2) / 4) * i
+    cx.moveTo(lx, y + m + 4)
+    cx.lineTo(lx, y + s - m - 4)
+  }
+  cx.stroke()
+}
+
+function sceneItem(cx, type, x, y, r, glow = false) {
+  const def = ITEM_STYLE[type]
+  if (glow) {
+    const g = cx.createRadialGradient(x, y, 2, x, y, r * 2.1)
+    g.addColorStop(0, def.fg + '88')
+    g.addColorStop(1, def.fg + '00')
+    cx.fillStyle = g
+    cx.beginPath()
+    cx.arc(x, y, r * 2.1, 0, Math.PI * 2)
+    cx.fill()
+  }
+  cx.fillStyle = def.bg
+  sceneRoundRect(cx, x - r, y - r, r * 2, r * 2, 6)
+  cx.fill()
+  cx.strokeStyle = def.fg
+  cx.lineWidth = 1.5
+  cx.stroke()
+  sceneLabel(cx, def.glyph, x, y + 1, def.fg, `bold ${Math.round(r * 0.95)}px "Microsoft YaHei", sans-serif`)
+}
+
+function sceneMelee(cx, x, y, time) {
+  cx.save()
+  cx.translate(x, y)
+  cx.rotate(time / 700)
+  cx.fillStyle = '#c95050'
+  cx.beginPath()
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI * 2 * i) / 6
+    cx.lineTo(Math.cos(a) * 13, Math.sin(a) * 13)
+    cx.lineTo(Math.cos(a + Math.PI / 6) * 8, Math.sin(a + Math.PI / 6) * 8)
+  }
+  cx.closePath()
+  cx.fill()
+  cx.fillStyle = '#3b1515'
+  cx.beginPath()
+  cx.arc(0, 0, 4, 0, Math.PI * 2)
+  cx.fill()
+  cx.restore()
+}
+
+function sceneRanged(cx, x, y) {
+  cx.save()
+  cx.translate(x, y)
+  cx.rotate(Math.PI)
+  cx.fillStyle = '#5b4a72'
+  sceneRoundRect(cx, 4, -3, 14, 6, 2)
+  cx.fill()
+  cx.restore()
+  cx.fillStyle = '#9b6bd6'
+  cx.beginPath()
+  cx.arc(x, y, 11, 0, Math.PI * 2)
+  cx.fill()
+  cx.strokeStyle = '#3a2a52'
+  cx.lineWidth = 2
+  cx.stroke()
+  cx.fillStyle = '#f3e6ff'
+  cx.beginPath()
+  cx.arc(x, y, 3.5, 0, Math.PI * 2)
+  cx.fill()
+}
+
+function sceneBoss(cx, x, y, time) {
+  const glow = 0.45 + 0.35 * Math.sin(time / 220)
+  cx.fillStyle = `rgba(255,90,140,${glow})`
+  cx.beginPath()
+  cx.arc(x, y, 30, 0, Math.PI * 2)
+  cx.fill()
+  cx.fillStyle = '#7d2f46'
+  cx.beginPath()
+  cx.arc(x, y, 22, 0, Math.PI * 2)
+  cx.fill()
+  cx.strokeStyle = '#d3577a'
+  cx.lineWidth = 2.5
+  cx.stroke()
+  cx.fillStyle = '#ff9cb8'
+  cx.beginPath()
+  cx.arc(x, y, 8, 0, Math.PI * 2)
+  cx.fill()
+  cx.fillStyle = '#2b0f18'
+  cx.beginPath()
+  cx.arc(x, y, 3.5, 0, Math.PI * 2)
+  cx.fill()
+}
+
+// 第 1 步：目标 —— 从起点走到金色终点，避开坑
+function sceneGoal(cx, time) {
+  const s = 42
+  const x0 = 80
+  const y0 = 64
+  const cols = 13
+  const rows = 3
+  sceneFloor(cx, x0, y0, cols, rows, s)
+  const ty = y0 + s * 1.5
+  const startX = x0 + s * 1.5
+  const goalX = x0 + s * (cols - 1.5)
+
+  cx.save()
+  cx.setLineDash([5, 7])
+  cx.strokeStyle = 'rgba(255,205,90,0.3)'
+  cx.lineWidth = 2
+  cx.beginPath()
+  cx.moveTo(startX + 28, ty)
+  cx.lineTo(goalX - 28, ty)
+  cx.stroke()
+  cx.restore()
+
+  scenePitTile(cx, x0 + s * 8, y0 + s * 2, s)
+  sceneStartRing(cx, startX, ty, 20)
+  sceneTank(cx, startX, ty, s * 0.92, 0)
+  sceneGoalRing(cx, goalX, ty, 15 + Math.sin(time / 320) * 1.2)
+
+  sceneLabel(cx, '起点', startX, y0 + rows * s + 22, '#93a6ba')
+  sceneLabel(cx, '坑 · 掉入即死', x0 + s * 8.5, y0 + rows * s + 22, '#ff8a8a')
+  sceneLabel(cx, '终点', goalX, y0 + rows * s + 22, '#ffcd5a')
+}
+
+// 第 2 步：移动 —— W/S 前后，手机用左摇杆
+function sceneMove(cx, time) {
+  const s = 42
+  const x0 = 70
+  const y0 = 58
+  const cols = 13
+  const rows = 3
+  sceneFloor(cx, x0, y0, cols, rows, s)
+  const tx = x0 + (cols * s) / 2
+  const ty = y0 + (rows * s) / 2
+
+  sceneTank(cx, tx, ty, s, 0)
+  sceneArrow(cx, tx + 30, ty, tx + 172, ty, '#ffcd5a', 3)
+  sceneArrow(cx, tx - 30, ty, tx - 172, ty, '#8fd0ff', 3)
+  sceneKey(cx, 'W', tx + 132, ty - 34)
+  sceneKey(cx, 'S', tx - 132, ty - 34)
+
+  // 手机左摇杆示意
+  const jx = 100
+  const jy = 218
+  cx.beginPath()
+  cx.arc(jx, jy, 28, 0, Math.PI * 2)
+  cx.fillStyle = 'rgba(255,255,255,0.06)'
+  cx.fill()
+  cx.strokeStyle = 'rgba(255,255,255,0.2)'
+  cx.lineWidth = 1.5
+  cx.stroke()
+  cx.beginPath()
+  cx.arc(jx + 8, jy - 6, 13, 0, Math.PI * 2)
+  cx.fillStyle = 'rgba(255,255,255,0.25)'
+  cx.fill()
+  sceneLabel(cx, '电脑 W / S · 手机左摇杆', 150, 236, '#8fa4b8', '600 13px "Microsoft YaHei", sans-serif', 'left')
+}
+
+// 第 3 步：射击 —— 瞄准、7 格射程、弹夹与换弹
+function sceneShoot(cx, time) {
+  const s = 42
+  const x0 = 60
+  const y0 = 64
+  const cols = 13
+  const rows = 3
+  sceneFloor(cx, x0, y0, cols, rows, s)
+  const ty = y0 + s * 1.5
+  const tankX = x0 + s * 2.5
+  const targetX = tankX + s * 7
+
+  sceneTank(cx, tankX, ty, s, 0)
+  sceneBoxTile(cx, targetX - s / 2, ty - s / 2, s)
+
+  // 飞行的子弹
+  const t = (time % 1100) / 1100
+  const bx = tankX + 30 + (targetX - tankX - 52) * t
+  cx.strokeStyle = 'rgba(255,210,120,0.85)'
+  cx.lineWidth = 3
+  cx.beginPath()
+  cx.moveTo(bx - 14, ty)
+  cx.lineTo(bx, ty)
+  cx.stroke()
+  cx.fillStyle = '#ffe8ad'
+  cx.beginPath()
+  cx.arc(bx, ty, 2.8, 0, Math.PI * 2)
+  cx.fill()
+
+  // 准星
+  const pulse = 0.75 + 0.25 * Math.sin(time / 180)
+  cx.strokeStyle = `rgba(255,120,120,${pulse})`
+  cx.lineWidth = 2
+  cx.beginPath()
+  cx.arc(targetX, ty, 12, 0, Math.PI * 2)
+  cx.moveTo(targetX - 18, ty)
+  cx.lineTo(targetX - 6, ty)
+  cx.moveTo(targetX + 6, ty)
+  cx.lineTo(targetX + 18, ty)
+  cx.moveTo(targetX, ty - 18)
+  cx.lineTo(targetX, ty - 6)
+  cx.moveTo(targetX, ty + 6)
+  cx.lineTo(targetX, ty + 18)
+  cx.stroke()
+
+  // 射程标尺
+  cx.save()
+  cx.strokeStyle = 'rgba(143,164,184,0.5)'
+  cx.lineWidth = 1.5
+  cx.setLineDash([4, 4])
+  cx.beginPath()
+  cx.moveTo(tankX + s / 2, ty + 28)
+  cx.lineTo(targetX - s / 2, ty + 28)
+  cx.stroke()
+  cx.setLineDash([])
+  for (let i = 0; i <= 7; i++) {
+    const mx = tankX + s / 2 + ((targetX - tankX - s) / 7) * i
+    cx.beginPath()
+    cx.moveTo(mx, ty + 24)
+    cx.lineTo(mx, ty + 32)
+    cx.stroke()
+  }
+  cx.restore()
+  sceneLabel(cx, '射程 7 格', (tankX + targetX) / 2, y0 + rows * s + 22, '#8fa4b8')
+
+  // 弹夹与换弹
+  for (let i = 0; i < 5; i++) {
+    sceneRoundRect(cx, 96 + i * 24, 222, 16, 22, 3)
+    cx.fillStyle = '#ffcf7a'
+    cx.fill()
+  }
+  sceneLabel(cx, '弹夹 5 发', 232, 234, '#ffcf7a', '600 13px "Microsoft YaHei", sans-serif', 'left')
+  sceneKey(cx, 'R', 520, 232)
+  sceneLabel(cx, '换弹 1.5 秒', 546, 234, '#93a6ba', '600 13px "Microsoft YaHei", sans-serif', 'left')
+}
+
+// 第 4 步：道具 —— 场上拾取，E→D→C 入栏
+function sceneItems(cx, time) {
+  const s = 42
+  const x0 = 60
+  const y0 = 46
+  const cols = 14
+  const rows = 2
+  sceneFloor(cx, x0, y0, cols, rows, s)
+  sceneLabel(cx, '场上随机刷新 · 走过即可拾取', 360, 30, '#8fa4b8')
+
+  const itemY = y0 + s * 1.5
+  const types = [T.MEDKIT, T.DASH, T.CANNON, T.BOMB, T.AMMO]
+  types.forEach((type, i) => {
+    const x = x0 + s * (1 + i * 2) + s / 2
+    sceneItem(cx, type, x, itemY, 16, type === T.MEDKIT)
+  })
+
+  // 三个道具格
+  const slotY = 200
+  const keys = ['E', 'D', 'C']
+  for (let i = 0; i < 3; i++) {
+    const bx = 210 + i * 100
+    sceneRoundRect(cx, bx, slotY - 26, 88, 52, 9)
+    cx.fillStyle = 'rgba(18,22,29,0.9)'
+    cx.fill()
+    cx.strokeStyle = i === 0 ? 'rgba(255,205,90,0.7)' : 'rgba(255,255,255,0.16)'
+    cx.lineWidth = i === 0 ? 2 : 1.2
+    cx.stroke()
+    sceneKey(cx, keys[i], bx + 19, slotY, 26, 22)
+    if (i === 0) {
+      sceneItem(cx, T.MEDKIT, bx + 58, slotY, 13)
+    } else {
+      sceneLabel(cx, '空', bx + 58, slotY, '#6d7f92')
+    }
+  }
+
+  sceneTank(cx, 100, slotY, 40, 0)
+  sceneArrow(cx, 130, slotY, 202, slotY, '#ffcd5a', 2.5, [4, 4])
+  sceneLabel(cx, '按 E → D → C 顺序入栏', 360, 247, '#93a6ba')
+}
+
+// 第 5 步：机关 —— 踩开关开门、推箱填坑
+function sceneMechanics(cx, time) {
+  const s = 42
+  // 左：踩下开关打开机关门
+  sceneFloor(cx, 55, 80, 6, 3, s)
+  const swX = 55 + s * 1.5
+  const swY = 80 + s * 1.5
+  sceneSwitch(cx, swX, swY, time)
+  sceneTank(cx, swX, swY, s * 0.82, 0)
+  // 坦克正踩在开关上，用一圈脉冲光提示触发
+  const pulse = 0.5 + 0.5 * Math.sin(time / 300)
+  cx.beginPath()
+  cx.arc(swX, swY, 25, 0, Math.PI * 2)
+  cx.strokeStyle = `rgba(67,214,201,${0.35 + 0.4 * pulse})`
+  cx.lineWidth = 2
+  cx.stroke()
+  sceneArrow(cx, swX + 30, swY, 244, swY, 'rgba(67,214,201,0.8)', 2.5)
+  sceneDoor(cx, 250, 80 + s, s, true)
+  sceneLabel(cx, '机关开关 → 打开机关门', 181, 232, '#43d6c9')
+
+  // 分隔线
+  cx.save()
+  cx.strokeStyle = 'rgba(255,255,255,0.08)'
+  cx.lineWidth = 1
+  cx.setLineDash([4, 6])
+  cx.beginPath()
+  cx.moveTo(360, 44)
+  cx.lineTo(360, 222)
+  cx.stroke()
+  cx.restore()
+
+  // 右：推箱填坑
+  sceneFloor(cx, 390, 80, 7, 3, s)
+  sceneCrateTile(cx, 432, 122, s)
+  scenePitTile(cx, 516, 164, s)
+  sceneArrow(cx, 478, 150, 519, 174, '#a8763f', 2.5)
+  sceneLabel(cx, '推动推箱 → 填平坑洞', 537, 232, '#d8a867')
+}
+
+// 第 6 步：敌人 —— 近战、远程与 BOSS
+function sceneEnemies(cx, time) {
+  const s = 42
+  // 近战
+  sceneFloor(cx, 40, 110, 4, 2, s)
+  const tankX = 80
+  const ty = 152
+  sceneTank(cx, tankX, ty, 40, 0)
+  sceneMelee(cx, tankX + 34, ty, time)
+  cx.beginPath()
+  cx.arc(tankX + 34, ty, 27, 0, Math.PI * 2)
+  cx.strokeStyle = 'rgba(255,80,80,0.5)'
+  cx.lineWidth = 2
+  cx.stroke()
+  sceneLabel(cx, '近战 · 贴身即死', 124, 52, '#ff8a8a')
+
+  // 远程
+  sceneFloor(cx, 260, 110, 4, 2, s)
+  const rx = 344
+  const ry = 152
+  cx.save()
+  cx.beginPath()
+  cx.arc(rx, ry, 84, 0, Math.PI * 2)
+  cx.setLineDash([5, 6])
+  cx.strokeStyle = 'rgba(155,107,214,0.5)'
+  cx.lineWidth = 1.5
+  cx.stroke()
+  cx.restore()
+  sceneRanged(cx, rx, ry)
+  const bt = (time % 900) / 900
+  const bx = rx - 22 - 44 * bt
+  cx.fillStyle = '#e2c4ff'
+  cx.beginPath()
+  cx.arc(bx, ry, 2.8, 0, Math.PI * 2)
+  cx.fill()
+  sceneLabel(cx, '远程 · 4 格射击', 344, 52, '#c9a6ff')
+
+  // BOSS 穿墙激光
+  sceneFloor(cx, 480, 110, 5, 2, s)
+  const bossX = 580
+  const bossY = 152
+  sceneWallTile(cx, 630, 131, s)
+  const beam = 0.55 + 0.45 * Math.sin(time / 140)
+  cx.save()
+  cx.strokeStyle = `rgba(255,80,130,${0.55 * beam})`
+  cx.lineWidth = 10
+  cx.beginPath()
+  cx.moveTo(bossX, bossY)
+  cx.lineTo(716, 122)
+  cx.stroke()
+  cx.strokeStyle = 'rgba(255,225,235,0.85)'
+  cx.lineWidth = 3
+  cx.beginPath()
+  cx.moveTo(bossX, bossY)
+  cx.lineTo(716, 122)
+  cx.stroke()
+  cx.restore()
+  sceneBoss(cx, bossX, bossY, time)
+  sceneLabel(cx, 'BOSS · 穿墙激光', 585, 52, '#ff7fa8')
+}
+
+// 第 7 步：成长 —— 配件用于坦克改装
+function sceneGrowth(cx) {
+  sceneFloor(cx, 40, 90, 4, 2, 42)
+  sceneTank(cx, 124, 132, 42, 0)
+  sceneLabel(cx, '坦克改装', 124, 196, '#8fa4b8')
+
+  sceneRoundRect(cx, 245, 44, 430, 180, 12)
+  cx.fillStyle = 'rgba(18,22,29,0.9)'
+  cx.fill()
+  cx.strokeStyle = 'rgba(255,255,255,0.1)'
+  cx.lineWidth = 1.2
+  cx.stroke()
+  sceneLabel(cx, '配件 → 提升属性', 460, 64, '#8fa4b8', '600 12px "Microsoft YaHei", sans-serif')
+
+  const tracks = [
+    ['射程', 0.6, 5],
+    ['弹夹', 0.4, 3],
+    ['移速', 0.8, 7],
+    ['血量', 0.3, 2],
+  ]
+  tracks.forEach(([name, fill, lv], i) => {
+    const y = 94 + i * 33
+    sceneLabel(cx, name, 270, y, '#c6d1dd', '600 13px "Microsoft YaHei", sans-serif', 'left')
+    sceneRoundRect(cx, 325, y - 7, 230, 14, 7)
+    cx.fillStyle = 'rgba(255,255,255,0.08)'
+    cx.fill()
+    cx.strokeStyle = 'rgba(255,255,255,0.12)'
+    cx.lineWidth = 1
+    cx.stroke()
+    sceneRoundRect(cx, 325, y - 7, Math.max(14, 230 * fill), 14, 7)
+    cx.fillStyle = '#ffcd5a'
+    cx.fill()
+    sceneLabel(cx, `Lv.${lv}`, 650, y, '#ffcd5a', '600 12px Consolas, monospace', 'right')
+  })
+
+  sceneLabel(cx, '每项最高 10 级 · 主界面随时改装', 460, 246, '#93a6ba')
+}
+
+const SCENE_DRAWERS = [sceneGoal, sceneMove, sceneShoot, sceneItems, sceneMechanics, sceneEnemies, sceneGrowth]
+
+function renderTutorialScene(time) {
+  if (!tutorialCtx) return
+  if (!tutorialScreenEl || tutorialScreenEl.classList.contains('hidden')) return
+  const cx = tutorialCtx
+  cx.setTransform(SCENE_SCALE, 0, 0, SCENE_SCALE, 0, 0)
+  cx.clearRect(0, 0, SCENE_W, SCENE_H)
+  sceneBackdrop(cx)
+  const draw = SCENE_DRAWERS[tutorialStep]
+  if (draw) draw(cx, time)
+}
+
+// ---------- 右上角全屏按钮 ----------
+const fullscreenBtn = document.getElementById('fullscreen-btn')
+
+function isFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement)
+}
+
+function updateFullscreenBtn() {
+  if (!fullscreenBtn) return
+  fullscreenBtn.textContent = isFullscreen() ? '⛶ 退出全屏' : '⛶ 全屏'
+}
+
+async function toggleFullscreen() {
+  try {
+    if (isFullscreen()) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen
+      if (exit) await exit.call(document)
+    } else {
+      const el = document.documentElement
+      const req = el.requestFullscreen || el.webkitRequestFullscreen
+      if (req) await req.call(el)
+    }
+  } catch {
+    // 浏览器不支持或被拒绝时忽略
+  }
+  updateFullscreenBtn()
+}
+
+if (fullscreenBtn) {
+  fullscreenBtn.addEventListener('click', () => {
+    sfx('ui')
+    toggleFullscreen()
+  })
+  document.addEventListener('fullscreenchange', updateFullscreenBtn)
+  document.addEventListener('webkitfullscreenchange', updateFullscreenBtn)
+  updateFullscreenBtn()
+}
 
 // ---------- 皮肤：主界面换色 / BOSS 掉落 ----------
 const swatchEl = document.getElementById('color-swatch')
@@ -2791,6 +4284,87 @@ function cycleSkin() {
 
 if (swatchEl) swatchEl.addEventListener('click', cycleSkin)
 updateMenuColor()
+
+// ---------- 分享 ----------
+const shareMenuBtn = document.getElementById('share-menu-btn')
+const shareDeathBtn = document.getElementById('share-death-btn')
+const sharePauseBtn = document.getElementById('share-pause-btn')
+
+function gameShareUrl() {
+  if (location.protocol === 'http:' || location.protocol === 'https:') {
+    return location.origin + location.pathname
+  }
+  return location.href
+}
+
+function buildShareText(fromDeath) {
+  if (fromDeath) {
+    return `我在「坦克尖兵」打到了第 ${level} 关！最高纪录第 ${bestLevel} 关，来挑战我吧！`
+  }
+  const time = bestTime === null ? '' : `，最短用时 ${formatTime(bestTime)}`
+  return `我在「坦克尖兵」最高打到了第 ${bestLevel} 关${time}，来挑战我吧！`
+}
+
+// 复制到剪贴板：优先 Clipboard API，不支持时退回临时 textarea
+async function copyShareText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* 继续尝试旧方案 */
+  }
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.top = '-1000px'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    /* 忽略 */
+  }
+  ta.remove()
+  return ok
+}
+
+async function shareGame(fromDeath = false) {
+  sfx('ui')
+  const text = buildShareText(fromDeath)
+  const url = gameShareUrl()
+  const data = { title: '坦克尖兵 · 射击版', text, url }
+  // 手机 / 平板优先唤起系统分享面板；桌面端直接复制链接更方便
+  const coarsePointer =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+  if (navigator.share && coarsePointer) {
+    let can = true
+    try {
+      if (navigator.canShare) can = navigator.canShare(data)
+    } catch {
+      can = false
+    }
+    if (can) {
+      try {
+        await navigator.share(data)
+        return
+      } catch (err) {
+        // 用户主动取消分享时不再弹复制提示
+        if (err && err.name === 'AbortError') return
+      }
+    }
+  }
+  const ok = await copyShareText(`${text}\n${url}`)
+  showToast(ok ? '分享文案和链接已复制' : '复制失败，请手动复制浏览器地址')
+}
+
+if (shareMenuBtn) shareMenuBtn.addEventListener('click', () => shareGame(false))
+if (shareDeathBtn) shareDeathBtn.addEventListener('click', () => shareGame(true))
+if (sharePauseBtn) sharePauseBtn.addEventListener('click', () => shareGame(false))
 
 // ---------- 改装 UI / 配件奖励 ----------
 const upgradeBtns = {
@@ -3029,12 +4603,27 @@ function awardTrophy() {
 newLevel()
 requestAnimationFrame(frame)
 
+// 游戏就绪：让坦克驶入终点后，加载动画自行淡出
+if (typeof window.__tankLoadingDone === 'function') {
+  window.__tankLoadingDone()
+} else {
+  const loadingScreenEl = document.getElementById('loading-screen')
+  if (loadingScreenEl) {
+    setTimeout(() => {
+      loadingScreenEl.classList.add('is-hidden')
+      setTimeout(() => loadingScreenEl.remove(), 600)
+    }, 300)
+  }
+}
+
 // PWA：支持“添加到主屏幕”后全屏启动
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker
     .register('./sw.js', { updateViaCache: 'none' })
     .then((reg) => {
-      reg.update()
+      reg.update().catch(() => {
+        /* 离线时忽略更新失败 */
+      })
       // 有新版本时就绪后，自动刷新一次页面
       reg.addEventListener('updatefound', () => {
         const sw = reg.installing
