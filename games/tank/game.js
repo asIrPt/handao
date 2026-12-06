@@ -208,6 +208,10 @@ function sfx(name) {
       sfxTone('sawtooth', 900, 120, 0.5, 0.22)
       sfxNoise(0.4, 0.18, 3000, 300)
       break
+    case 'summon':
+      sfxTone('sawtooth', 300, 760, 0.22, 0.1)
+      sfxTone('sine', 980, 520, 0.2, 0.07, 0.08)
+      break
     case 'reload':
       sfxNoise(0.05, 0.1, 1200, 600)
       sfxTone('square', 300, 260, 0.05, 0.06)
@@ -474,6 +478,34 @@ function saveProgress() {
     /* 忽略 */
   }
 }
+
+// ---------- 杀怪统计（近战 / 远程 / BOSS） ----------
+const KILLS_KEY = 'tank_kills'
+const KILL_TYPES = ['melee', 'ranged', 'boss']
+let kills = { melee: 0, ranged: 0, boss: 0 }
+
+function loadKills() {
+  try {
+    const k = JSON.parse(localStorage.getItem(KILLS_KEY) || 'null')
+    if (k && typeof k === 'object') {
+      for (const t of KILL_TYPES) {
+        if (Number.isInteger(k[t]) && k[t] >= 0) kills[t] = k[t]
+      }
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function saveKills() {
+  try {
+    localStorage.setItem(KILLS_KEY, JSON.stringify(kills))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+loadKills()
 
 // 升级后的实际数值
 function magSize() {
@@ -861,6 +893,12 @@ function seedHasTriple(n) {
 
 // 击杀 BOSS：随机掉落一个道具 + 有概率解锁新颜色
 function onEnemyKilled(e) {
+  // 累计三类怪物的击杀数
+  if (KILL_TYPES.includes(e.type)) {
+    kills[e.type]++
+    saveKills()
+    updateKillStats()
+  }
   if (e.type !== 'boss') return
   // 坦克颜色：25% 概率
   if (Math.random() < 0.25) unlockRandomSkin()
@@ -1589,31 +1627,25 @@ if (joystickEl) {
   joystickEl.addEventListener('lostpointercapture', resetStick)
 }
 
-// 右摇杆：按住即开火，拖动控制炮筒方向，松手停止并保持最后朝向
-// 若已选中方向类技能，则拖动瞄准、松手释放技能
+// 右摇杆：按住即瞄准，拖动控制炮筒方向，松手开火（或释放选中技能）
+// 手机上右半屏任意位置按下都能拖动，按下点即摇杆中心，不再要求精确点中摇杆
 if (aimStickEl) {
   let aimPointer = null
+  let aimOriginX = 0
+  let aimOriginY = 0
   const knob = aimKnobEl
-  const setAim = (e) => {
-    const rect = aimStickEl.getBoundingClientRect()
-    const cx = rect.left + rect.width / 2
-    const cy = rect.top + rect.height / 2
-    const max = rect.width / 2 - 10
-    let dx = e.clientX - cx
-    let dy = e.clientY - cy
+  const AIM_DEAD_ZONE = 10
+  const KNOB_TRAVEL = 34
+  const moveKnob = (dx, dy) => {
+    if (!knob) return
     const len = Math.hypot(dx, dy)
-    if (len > max && len > 0) {
-      dx = (dx / len) * max
-      dy = (dy / len) * max
+    let kx = dx
+    let ky = dy
+    if (len > KNOB_TRAVEL && len > 0) {
+      kx = (dx / len) * KNOB_TRAVEL
+      ky = (dy / len) * KNOB_TRAVEL
     }
-    touchAim.active = true
-    touchAim.x = dx / max
-    touchAim.y = dy / max
-    if (len > 8) {
-      touchAim.angle = Math.atan2(dy, dx)
-      touchAim.used = true
-    }
-    if (knob) knob.style.transform = `translate(${dx}px, ${dy}px)`
+    knob.style.transform = `translate(${kx}px, ${ky}px)`
   }
   // 松手释放已选中的技能
   const releaseSkill = () => {
@@ -1659,26 +1691,50 @@ if (aimStickEl) {
       tryShootOnce()
     }
   }
-  aimStickEl.addEventListener('pointerdown', (e) => {
-    if (!canControl()) return
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return
+    if (!canControl() || aimPointer !== null) return
+    const t = e.target
+    // 按钮、菜单、图例等交互区域保持原逻辑，不当作瞄准
+    if (t && t.closest && t.closest('button, #joystick, .menu-screen, .help-screen, .pause-screen, .death-screen, .tutorial-screen, .layout-editor, .m-side, .m-hud, .m-pause')) return
+    // 默认只把右半屏当作瞄准区；摇杆本身无论被自定义到哪里都可以用
+    const onStick = t && t.closest && t.closest('#aim-stick')
+    if (!onStick && e.clientX < window.innerWidth * 0.5) return
     aimPointer = e.pointerId
-    try {
-      aimStickEl.setPointerCapture(e.pointerId)
-    } catch {
-      /* 忽略 */
-    }
-    setAim(e)
+    aimOriginX = e.clientX
+    aimOriginY = e.clientY
+    touchAim.active = true
+    touchAim.used = false
+    touchAim.x = 0
+    touchAim.y = 0
+    moveKnob(0, 0)
     // 按住只瞄准，不自动开火
     firing = false
     buzz()
-    e.preventDefault()
+    if (e.cancelable) e.preventDefault()
+  }, { passive: false })
+  document.addEventListener('pointermove', (e) => {
+    if (aimPointer !== e.pointerId) return
+    const dx = e.clientX - aimOriginX
+    const dy = e.clientY - aimOriginY
+    const len = Math.hypot(dx, dy)
+    if (len > AIM_DEAD_ZONE) {
+      touchAim.angle = Math.atan2(dy, dx)
+      touchAim.used = true
+      touchAim.x = dx / len
+      touchAim.y = dy / len
+    }
+    moveKnob(dx, dy)
+    if (e.cancelable) e.preventDefault()
+  }, { passive: false })
+  document.addEventListener('pointerup', (e) => {
+    if (aimPointer !== e.pointerId) return
+    finishAim(true)
   })
-  aimStickEl.addEventListener('pointermove', (e) => {
-    if (aimPointer === e.pointerId) setAim(e)
+  document.addEventListener('pointercancel', (e) => {
+    if (aimPointer !== e.pointerId) return
+    finishAim(false)
   })
-  aimStickEl.addEventListener('pointerup', () => finishAim(true))
-  aimStickEl.addEventListener('pointercancel', () => finishAim(false))
-  aimStickEl.addEventListener('lostpointercapture', () => finishAim(false))
 }
 // 换弹 / 道具改为 pointerdown：摇杆按住时也能同时触发
 if (reloadBtn) {
@@ -2617,6 +2673,35 @@ function spawnBossPits(n) {
   }
 }
 
+// BOSS 每次发射激光后，在附近召唤一个随机小兵
+function spawnBossMinion(e) {
+  const candidates = []
+  const addTile = (i) => {
+    if (i < 0 || i >= map.tiles.length) return
+    if (map.tiles[i] !== T.FLOOR) return
+    const c = tileCenterOf(i)
+    // 不要贴脸刷在玩家身上，也不要和其他敌人重叠
+    if (Math.hypot(c.x - player.x, c.y - player.y) < TILE * 2) return
+    if (enemies.some((o) => Math.hypot(c.x - o.x, c.y - o.y) < TILE)) return
+    candidates.push(i)
+  }
+
+  // 优先在 BOSS 所在房间生成
+  for (const i of e.roomTiles || []) addTile(i)
+  if (!candidates.length) {
+    for (let i = 0; i < map.tiles.length; i++) addTile(i)
+  }
+  if (!candidates.length) return
+
+  const i = candidates[Math.floor(Math.random() * candidates.length)]
+  const type = Math.random() < 0.6 ? 'melee' : 'ranged'
+  const roomData = e.room ? { room: e.room, tiles: e.roomTiles } : null
+  enemies.push(makeEnemy(type, i, roomData))
+  const c = tileCenterOf(i)
+  burst(c.x, c.y, '#e0a0ff', 14)
+  sfx('summon')
+}
+
 function updateBoss(e, dt) {
   const dx = player.x - e.x
   const dy = player.y - e.y
@@ -2647,6 +2732,8 @@ function updateBoss(e, dt) {
       e.laserTimer = 0.25
       sfx('bosslaser')
       laserHitCheck(e)
+      // 每次激光都召唤一个随机小兵
+      spawnBossMinion(e)
     }
   } else {
     e.laserTimer -= dt
@@ -3378,6 +3465,11 @@ const tutorialNextBtn = document.getElementById('tutorial-next')
 const menuBestEl = document.getElementById('menu-best')
 const menuBestTimeEl = document.getElementById('menu-best-time')
 const menuTotalTimeEl = document.getElementById('menu-total-time')
+const menuKillEls = {
+  melee: document.getElementById('menu-kill-melee'),
+  ranged: document.getElementById('menu-kill-ranged'),
+  boss: document.getElementById('menu-kill-boss'),
+}
 
 // 把秒数格式化成 "N 秒 / N 分 N 秒 / N 时 N 分"
 function formatDuration(sec) {
@@ -3389,10 +3481,18 @@ function formatDuration(sec) {
   return `${h} 时 ${m % 60} 分`
 }
 
+function updateKillStats() {
+  for (const t of KILL_TYPES) {
+    const el = menuKillEls[t]
+    if (el) el.textContent = String(kills[t])
+  }
+}
+
 function updateMenuStats() {
   if (menuBestEl) menuBestEl.textContent = String(bestLevel)
   if (menuBestTimeEl) menuBestTimeEl.textContent = bestTime === null ? '--' : formatTime(bestTime)
   if (menuTotalTimeEl) menuTotalTimeEl.textContent = formatDuration(totalPlayTime)
+  updateKillStats()
 }
 
 function startGame() {
@@ -3438,7 +3538,7 @@ const TUTORIAL_STEPS = [
     title: '射击：瞄准后开火',
     html: `
       <p class="tutorial-text">电脑：移动鼠标瞄准，按住<b>鼠标左键</b>连续开火，子弹射程 7 格。</p>
-      <p class="tutorial-text">手机：按住并拖动右侧摇杆瞄准炮筒，<b>松手发射一发</b>。</p>
+      <p class="tutorial-text">手机：右半屏任意位置按住并拖动即可瞄准炮筒，<b>松手发射一发</b>。</p>
       <p class="tutorial-text">弹夹 5 发，按 <kbd>R</kbd> 或点「换弹」键换弹（1.5 秒），打空后会自动换弹。</p>`,
   },
   {
@@ -3458,7 +3558,7 @@ const TUTORIAL_STEPS = [
     title: '敌人与 BOSS',
     html: `
       <p class="tutorial-text">近战怪撞上坦克、重叠过半会直接致命；远程怪会在 4 格内射击，中 3 发死亡。</p>
-      <p class="tutorial-text">每 5 关出现一次 BOSS，会发射穿墙激光并制造坑洞；击杀后掉落随机道具，还有机会获得颜色或配件。</p>`,
+      <p class="tutorial-text">每 5 关出现一次 BOSS，会发射穿墙激光并制造坑洞，<b>每次发射激光还会召唤一个随机小兵</b>；击杀后掉落随机道具，还有机会获得颜色或配件。</p>`,
   },
   {
     title: '成长：改装与纪录',

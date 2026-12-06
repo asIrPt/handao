@@ -1,4 +1,4 @@
-const CACHE = 'tank-v0.45'
+const CACHE = 'tank-v0.48'
 const ASSETS = [
   './',
   './index.html',

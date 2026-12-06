@@ -378,6 +378,11 @@
   .menu-best b { color: #ffcd5a; font-size: 18px; font-weight: 700; }
   .menu-total { margin: 0; color: #93a6ba; font-size: 12px; }
   .menu-total b { color: #8fd0ff; font-weight: 600; }
+  .menu-kills { margin: 0; color: #93a6ba; font-size: 12px; letter-spacing: 0.5px; }
+  .menu-kills b { font-weight: 700; margin: 0 2px; }
+  .k-melee { color: #ff9a9a; }
+  .k-ranged { color: #c9a6ff; }
+  .k-boss { color: #ff6b9d; }
   .menu-actions { display: flex; flex-direction: column; gap: 12px; width: 240px; margin-top: 8px; }
   .menu-btn {
     padding: 13px 18px;
@@ -921,7 +926,7 @@
     .menu-card { width: 100%; max-width: 760px; gap: 7px; }
     .menu-title { font-size: 26px; letter-spacing: 4px; line-height: 1.1; }
     .menu-sub { font-size: 10.5px; letter-spacing: 1.5px; }
-    .menu-best, .menu-total { font-size: 11px; line-height: 1.35; }
+    .menu-best, .menu-total, .menu-kills { font-size: 11px; line-height: 1.35; }
     .menu-best b { font-size: 14px; }
     .menu-color { gap: 8px; }
     .menu-color-label { font-size: 10.5px; }
@@ -956,6 +961,8 @@
       font-size: 10px;
       color: #c6d1dd;
       z-index: 8;
+      /* 图例本身不拦截触摸，只有标题按钮可点，腾出瞄准区域 */
+      pointer-events: none;
     }
     .m-left { left: calc(8px + env(safe-area-inset-left)); }
     .m-right { right: calc(8px + env(safe-area-inset-right)); }
@@ -973,6 +980,7 @@
       font: inherit;
       cursor: pointer;
       touch-action: manipulation;
+      pointer-events: auto;
     }
     .m-title { font-size: 10px; color: #8fa4b8; letter-spacing: 0.08em; text-align: left; }
     .m-side-caret { font-size: 9px; color: #8fa4b8; line-height: 1; transition: transform 0.15s; }
@@ -1396,7 +1404,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">0.45</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">0.48</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -1444,7 +1452,7 @@
           <li><i class="sw sw-goal"></i>终点</li>
           <li><i class="sw sw-melee"></i>近战小怪（重叠过半即死）</li>
           <li><i class="sw sw-ranged"></i>远程小怪（4 格内射击）</li>
-          <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑）</li>
+          <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑 / 召唤小兵）</li>
           <li><i class="sw sw-medkit"></i>医疗箱（回满生命）</li>
           <li><i class="sw sw-dash"></i>闪现（瞬移 3 格，可穿墙）</li>
           <li><i class="sw sw-cannon"></i>重炮（摧毁墙 / 门 / 推箱）</li>
@@ -1457,7 +1465,7 @@
         </ul>
       </section>
 
-      <div class="note">道具都在场上随机刷新，走过即可拾取，按 E→D→C 顺序入栏；已满则不能再捡，也不能替换。近战怪重叠过半会直接死亡，远程怪 4 格内射击，中 3 发死亡；每 5 关出现 BOSS。</div>
+      <div class="note">道具都在场上随机刷新，走过即可拾取，按 E→D→C 顺序入栏；已满则不能再捡，也不能替换。近战怪重叠过半会直接死亡，远程怪 4 格内射击，中 3 发死亡；每 5 关出现 BOSS，它每次发射激光都会召唤一个随机小兵。</div>
     </aside>
   </div>
 
@@ -1530,7 +1538,7 @@
       <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">♥♥♥</span>
       <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">5 / 5</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">0.45</span>
+      <span class="m-ver">0.48</span>
     </div>
   </div>
 
@@ -1538,7 +1546,7 @@
   <button class="m-pause" id="pause-btn" type="button">暂停</button>
 
   <!-- 手机端：技能瞄准提示 -->
-  <div class="m-skillhint hidden" id="skill-hint">拖动右摇杆瞄准，松手释放</div>
+  <div class="m-skillhint hidden" id="skill-hint">右半屏拖动瞄准，松手释放</div>
 
   <div class="rotate-hint">请横屏游玩</div>
 
@@ -1552,6 +1560,7 @@
       <p class="menu-sub">随机迷宫 · 射击 · 道具 · BOSS</p>
       <p class="menu-best">最高纪录：<b id="menu-best">1</b> 关 · 最短用时 <b id="menu-best-time">--</b></p>
       <p class="menu-total">游玩总时间：<b id="menu-total-time">0 秒</b></p>
+      <p class="menu-kills">击杀统计：近战 <b class="k-melee" id="menu-kill-melee">0</b> · 远程 <b class="k-ranged" id="menu-kill-ranged">0</b> · BOSS <b class="k-boss" id="menu-kill-boss">0</b></p>
       <div class="menu-color">
         <span class="menu-color-label">坦克颜色</span>
         <button class="color-swatch" id="color-swatch" type="button" aria-label="切换坦克颜色"></button>
@@ -1640,7 +1649,7 @@
               <h4>手机</h4>
               <ul class="rule-list">
                 <li>左侧摇杆：移动并控制车体朝向</li>
-                <li>右侧瞄准摇杆：按住拖动调整炮筒方向，松手发射一颗子弹</li>
+                <li>右侧瞄准：右半屏任意位置按住拖动都能调整炮筒方向，松手发射一颗子弹，不必点中摇杆</li>
                 <li>车体与炮筒独立，可边跑边往任意方向打</li>
                 <li>三个道具键竖排在右下角：点按使用，向左滑动丢弃</li>
                 <li>方向类技能（闪现 / 重炮 / 推箱 / 激光）：点技能键选中后，拖动右摇杆瞄准，松手释放</li>
@@ -1666,7 +1675,7 @@
             <li><i class="sw sw-goal"></i>终点（进入下一关）</li>
             <li><i class="sw sw-melee"></i>近战怪（贴身过半即死）</li>
             <li><i class="sw sw-ranged"></i>远程怪（4 格内射击）</li>
-            <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑）</li>
+            <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑 / 召唤小兵）</li>
           </ul>
         </section>
 
@@ -1691,7 +1700,7 @@
             <li>每关场上随机刷新 2 个道具，走过即可拾取，按 E→D→C 顺序放入第一个空格；三格满了不能再捡。</li>
             <li>弹夹 5 发，换弹 1.5 秒；重炮和激光不消耗弹夹。</li>
             <li>近战怪与坦克重叠过半会直接导致死亡；远程怪中 3 发死亡。</li>
-            <li>BOSS 发射穿墙激光并随机制造坑洞，中 10 发被击杀，击杀后掉落随机道具。</li>
+            <li>BOSS 发射穿墙激光并随机制造坑洞，<b>每次发射激光还会召唤一个随机小兵</b>（近战或远程）；中 10 发被击杀，击杀后掉落随机道具。</li>
             <li>炸弹放置 2 秒后爆炸：普通炸弹覆盖 3×3 并留下坑，十炸弹为十字 3 格且不留坑。</li>
             <li>推箱可推入坑中填路；推箱道具在面前一格生成推箱，面前是坑时直接填坑。</li>
             <li>子弹会被墙和箱子挡住；子弹射程 7 格。</li>
@@ -1764,6 +1773,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=0.45" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=0.48" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>
