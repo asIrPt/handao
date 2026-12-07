@@ -1821,6 +1821,33 @@ const layoutWidgets = {
 }
 const layoutBtn = document.getElementById('layout-btn')
 const layoutMenuBtn = document.getElementById('layout-menu-btn')
+// 自动开火：按住右摇杆瞄准时，虚线碰到敌人就自动射击
+const AUTO_FIRE_KEY = 'tank_auto_fire'
+const autoFireBtn = document.getElementById('autofire-btn')
+let autoFire = false
+try {
+  autoFire = localStorage.getItem(AUTO_FIRE_KEY) === '1'
+} catch {
+  /* 忽略 */
+}
+function updateAutoFireBtn() {
+  if (!autoFireBtn) return
+  autoFireBtn.textContent = `自动开火：${autoFire ? '开' : '关'}`
+  autoFireBtn.classList.toggle('on', autoFire)
+}
+updateAutoFireBtn()
+if (autoFireBtn) {
+  autoFireBtn.addEventListener('click', () => {
+    autoFire = !autoFire
+    try {
+      localStorage.setItem(AUTO_FIRE_KEY, autoFire ? '1' : '0')
+    } catch {
+      /* 忽略 */
+    }
+    updateAutoFireBtn()
+    sfx('ui')
+  })
+}
 const layoutEditorEl = document.getElementById('layout-editor')
 const layoutDoneBtn = document.getElementById('layout-done')
 const layoutResetBtn = document.getElementById('layout-reset')
@@ -2232,6 +2259,41 @@ function tryShootOnce() {
     else updateHud()
   }
   return true
+}
+
+// 沿瞄准方向到指定距离之间是否有挡住子弹的格子（墙 / 箱子 / 推箱 / 关闭的门）
+function aimLineBlocked(dist) {
+  const steps = Math.ceil(dist / 8)
+  if (steps < 1) return false
+  const ax = Math.cos(player.turret)
+  const ay = Math.sin(player.turret)
+  for (let s = 1; s < steps; s++) {
+    const x = player.x + ax * ((dist * s) / steps)
+    const y = player.y + ay * ((dist * s) / steps)
+    if (bulletHit(x, y)) return true
+  }
+  return false
+}
+
+// 瞄准虚线（沿炮筒方向、长度不超过射程）是否与敌人重叠：自动开火判定
+function aimLineHitsEnemy() {
+  if (!player) return false
+  const range = playerRange()
+  const ax = Math.cos(player.turret)
+  const ay = Math.sin(player.turret)
+  for (const e of enemies) {
+    const dx = e.x - player.x
+    const dy = e.y - player.y
+    const proj = dx * ax + dy * ay
+    if (proj < 0 || proj > range + e.radius) continue
+    const perp = Math.abs(dx * ay - dy * ax)
+    if (perp > e.radius + 3) continue
+    // 只检查到敌人靠近玩家的一侧，墙后的敌人不自动开火
+    const surface = proj - e.radius
+    if (surface > 0 && aimLineBlocked(surface)) continue
+    return true
+  }
+  return false
 }
 
 // 子弹命中的格子：返回类型和下标，空/坑不挡子弹
@@ -2917,6 +2979,17 @@ function update(dt) {
   fireCd -= dt
   muzzleFlash = Math.max(0, muzzleFlash - dt)
   if (firing && fireCd <= 0) tryShootOnce()
+  else if (
+    autoFire &&
+    fireCd <= 0 &&
+    touchAim.active &&
+    touchAim.used &&
+    armedSlot < 0 &&
+    aimLineHitsEnemy()
+  ) {
+    // 自动开火：瞄准虚线压住敌人时连续射击
+    tryShootOnce()
+  }
 
   updateBullets(dt)
   updateEnemyBullets(dt)

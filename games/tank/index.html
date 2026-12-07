@@ -169,6 +169,11 @@
     color: #eaf2fa;
   }
   .restart.ghost:hover { background: rgba(255, 255, 255, 0.2); }
+  .restart.ghost.on {
+    background: rgba(255, 205, 90, 0.22);
+    border-color: rgba(255, 205, 90, 0.65);
+    color: #ffe6a8;
+  }
   .panel {
     width: 232px;
     max-height: calc(100vh - 48px);
@@ -1383,6 +1388,7 @@
           <button class="restart" id="resume" type="button">继续游戏</button>
           <button class="restart ghost" id="restart-run" type="button">重来</button>
           <button class="restart ghost" id="tutorial-from-pause" type="button">新手教程</button>
+          <button class="restart ghost mobile-only" id="autofire-btn" type="button">自动开火：关</button>
           <button class="restart ghost mobile-only" id="layout-btn" type="button">键位设置</button>
           <button class="restart ghost desktop-only" id="pcbind-pause-btn" type="button">按键设置</button>
           <button class="restart ghost" id="share-pause-btn" type="button">分享</button>
@@ -1404,7 +1410,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">0.48</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">1.1</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -1538,7 +1544,7 @@
       <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">♥♥♥</span>
       <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">5 / 5</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">0.48</span>
+      <span class="m-ver">1.1</span>
     </div>
   </div>
 
@@ -1650,6 +1656,7 @@
               <ul class="rule-list">
                 <li>左侧摇杆：移动并控制车体朝向</li>
                 <li>右侧瞄准：右半屏任意位置按住拖动都能调整炮筒方向，松手发射一颗子弹，不必点中摇杆</li>
+                <li>暂停菜单可开启「自动开火」：瞄准虚线碰到未被墙挡住的敌人时自动连续射击；松手仍会发射一发，方便打箱子</li>
                 <li>车体与炮筒独立，可边跑边往任意方向打</li>
                 <li>三个道具键竖排在右下角：点按使用，向左滑动丢弃</li>
                 <li>方向类技能（闪现 / 重炮 / 推箱 / 激光）：点技能键选中后，拖动右摇杆瞄准，松手释放</li>
@@ -1773,6 +1780,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=0.48" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=1.1" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>
