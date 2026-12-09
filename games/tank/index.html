@@ -406,6 +406,7 @@
   .menu-btn.small { padding: 7px 16px; font-size: 13px; }
   .menu-btn:disabled { opacity: 0.4; cursor: default; }
   .menu-btn:disabled:hover { background: rgba(255, 255, 255, 0.08); }
+  .menu-btn.hidden { display: none; }
   /* 主界面换色 */
   .menu-color { display: flex; align-items: center; gap: 10px; }
   .menu-color-label { font-size: 12px; color: #8fa4b8; letter-spacing: 1px; }
@@ -448,6 +449,86 @@
   .upgrade-name { font-size: 12px; color: #c6d1dd; }
   .upgrade-lv { font-size: 13px; color: #ffcd5a; }
   .upgrade-parts { font-size: 10px; color: #8fa4b8; }
+  /* 配件安装（独立界面） */
+  .upgrade-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 212;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(8, 10, 14, 0.94);
+  }
+  .upgrade-screen.hidden { display: none; }
+  .upgrade-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(760px, 96vw);
+    max-height: 92vh;
+    overflow: auto;
+    padding: 18px 20px 20px;
+    background: rgba(18, 22, 29, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+  }
+  .upgrade-head { display: flex; align-items: center; gap: 14px; }
+  .upgrade-head h2 { margin: 0; font-size: 17px; letter-spacing: 2px; color: #eaf2fa; }
+  .upgrade-head .menu-btn { margin-left: auto; }
+  .upgrade-trophy { color: #ffcd5a; font-size: 13px; }
+  .upgrade-trophy b { color: #ffcd5a; font-weight: 700; }
+  .upgrade-desc { margin: 0; font-size: 12px; line-height: 1.6; color: #8fa4b8; }
+  .upgrade-lock { margin: 0; font-size: 12px; line-height: 1.6; color: #ffcd5a; }
+  .upgrade-lock.hidden { display: none; }
+  .upgrade-dur { font-size: 10px; color: #8fd0ff; }
+  .upgrade-note { margin: 0; font-size: 11px; line-height: 1.6; color: #6d7f92; }
+  /* 皮肤（换色功能独立界面） */
+  .skin-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 212;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(8, 10, 14, 0.94);
+  }
+  .skin-screen.hidden { display: none; }
+  .skin-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(560px, 96vw);
+    max-height: 92vh;
+    overflow: auto;
+    padding: 18px 20px 20px;
+    background: rgba(18, 22, 29, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+  }
+  .skin-head { display: flex; align-items: center; gap: 14px; }
+  .skin-head h2 { margin: 0; font-size: 17px; letter-spacing: 2px; color: #eaf2fa; }
+  .skin-head .menu-btn { margin-left: auto; }
+  .skin-count { font-size: 12px; color: #ffcd5a; }
+  .skin-desc { margin: 0; font-size: 12px; line-height: 1.6; color: #8fa4b8; }
+  .skin-preview { display: flex; align-items: center; gap: 20px; padding: 8px 4px; }
+  .skin-swatch {
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.45);
+    background: #888;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    transition: transform 0.06s;
+  }
+  .skin-swatch:active { transform: scale(0.95); }
+  .skin-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .skin-cur { font-size: 13px; color: #eaf2fa; font-weight: 600; }
+  .skin-note { margin: 0; font-size: 11px; line-height: 1.6; color: #6d7f92; }
   /* 可拖动 / 甩动的奖杯 */
   .trophy-layer {
     position: fixed;
@@ -1410,7 +1491,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">1.1</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">1.4</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -1544,7 +1625,7 @@
       <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">♥♥♥</span>
       <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">5 / 5</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">1.1</span>
+      <span class="m-ver">1.4</span>
     </div>
   </div>
 
@@ -1567,41 +1648,11 @@
       <p class="menu-best">最高纪录：<b id="menu-best">1</b> 关 · 最短用时 <b id="menu-best-time">--</b></p>
       <p class="menu-total">游玩总时间：<b id="menu-total-time">0 秒</b></p>
       <p class="menu-kills">击杀统计：近战 <b class="k-melee" id="menu-kill-melee">0</b> · 远程 <b class="k-ranged" id="menu-kill-ranged">0</b> · BOSS <b class="k-boss" id="menu-kill-boss">0</b></p>
-      <div class="menu-color">
-        <span class="menu-color-label">坦克颜色</span>
-        <button class="color-swatch" id="color-swatch" type="button" aria-label="切换坦克颜色"></button>
-        <span class="menu-color-count" id="color-count">1 / 64</span>
-      </div>
-      <div class="menu-upgrades">
-        <div class="menu-upgrades-title">
-          <span>坦克改装</span>
-          <span class="menu-trophy">🏆 ×<b id="menu-trophy">0</b></span>
-        </div>
-        <div class="upgrade-grid">
-          <button class="upgrade" id="up-range" type="button">
-            <span class="upgrade-name">射程</span>
-            <span class="upgrade-lv" id="up-range-lv">Lv.0</span>
-            <span class="upgrade-parts" id="up-range-parts">配件 ×0</span>
-          </button>
-          <button class="upgrade" id="up-mag" type="button">
-            <span class="upgrade-name">弹夹</span>
-            <span class="upgrade-lv" id="up-mag-lv">Lv.0</span>
-            <span class="upgrade-parts" id="up-mag-parts">配件 ×0</span>
-          </button>
-          <button class="upgrade" id="up-speed" type="button">
-            <span class="upgrade-name">移速</span>
-            <span class="upgrade-lv" id="up-speed-lv">Lv.0</span>
-            <span class="upgrade-parts" id="up-speed-parts">配件 ×0</span>
-          </button>
-          <button class="upgrade" id="up-hp" type="button">
-            <span class="upgrade-name">血量</span>
-            <span class="upgrade-lv" id="up-hp-lv">Lv.0</span>
-            <span class="upgrade-parts" id="up-hp-parts">配件 ×0</span>
-          </button>
-        </div>
-      </div>
       <div class="menu-actions">
         <button class="menu-btn primary" id="start-btn" type="button">开始游戏</button>
+        <button class="menu-btn hidden" id="continue-btn" type="button">继续游戏</button>
+        <button class="menu-btn" id="upgrade-menu-btn" type="button">配件安装</button>
+        <button class="menu-btn" id="skin-menu-btn" type="button">皮肤</button>
         <button class="menu-btn" id="tutorial-btn" type="button">新手教程</button>
         <button class="menu-btn desktop-only" id="pcbind-menu-btn" type="button">按键设置</button>
         <button class="menu-btn mobile-only" id="layout-menu-btn" type="button">键位设置</button>
@@ -1611,6 +1662,70 @@
     </div>
     <!-- 奖杯从天而降的图层 -->
     <div class="trophy-layer" id="trophy-layer"></div>
+  </div>
+
+  <!-- 配件安装（独立界面） -->
+  <div class="upgrade-screen hidden" id="upgrade-screen">
+    <div class="upgrade-card">
+      <div class="upgrade-head">
+        <h2>配件安装</h2>
+        <span class="upgrade-trophy">🏆 ×<b id="upgrade-trophy">0</b></span>
+        <button class="menu-btn small" id="upgrade-back" type="button">返回</button>
+      </div>
+      <p class="upgrade-desc">
+        每项最高 3 级，升级消耗对应配件；改装会按使用消耗耐久，耐久耗尽掉 1 级并回满。
+      </p>
+      <p class="upgrade-lock hidden" id="upgrade-lock">
+        本局进行中，无法更换配件；结束本局后才能继续改装。
+      </p>
+      <div class="upgrade-grid">
+        <button class="upgrade" id="up-range" type="button">
+          <span class="upgrade-name">射程</span>
+          <span class="upgrade-lv" id="up-range-lv">Lv.0</span>
+          <span class="upgrade-parts" id="up-range-parts">配件 ×0</span>
+          <span class="upgrade-dur" id="up-range-dur">耐久 --</span>
+        </button>
+        <button class="upgrade" id="up-mag" type="button">
+          <span class="upgrade-name">弹夹</span>
+          <span class="upgrade-lv" id="up-mag-lv">Lv.0</span>
+          <span class="upgrade-parts" id="up-mag-parts">配件 ×0</span>
+          <span class="upgrade-dur" id="up-mag-dur">耐久 --</span>
+        </button>
+        <button class="upgrade" id="up-speed" type="button">
+          <span class="upgrade-name">移速</span>
+          <span class="upgrade-lv" id="up-speed-lv">Lv.0</span>
+          <span class="upgrade-parts" id="up-speed-parts">配件 ×0</span>
+          <span class="upgrade-dur" id="up-speed-dur">耐久 --</span>
+        </button>
+        <button class="upgrade" id="up-hp" type="button">
+          <span class="upgrade-name">血量</span>
+          <span class="upgrade-lv" id="up-hp-lv">Lv.0</span>
+          <span class="upgrade-parts" id="up-hp-parts">配件 ×0</span>
+          <span class="upgrade-dur" id="up-hp-dur">耐久 --</span>
+        </button>
+      </div>
+      <p class="upgrade-note">配件来源：击败 BOSS 掉落；种子号含连续 666 / 888 的 BOSS 关额外获得奖杯。</p>
+    </div>
+  </div>
+
+  <!-- 皮肤（换色功能独立界面） -->
+  <div class="skin-screen hidden" id="skin-screen">
+    <div class="skin-card">
+      <div class="skin-head">
+        <h2>皮肤</h2>
+        <span class="skin-count" id="skin-count">已解锁 1 / 64</span>
+        <button class="menu-btn small" id="skin-back" type="button">返回</button>
+      </div>
+      <p class="skin-desc">击败 BOSS 有概率解锁新颜色；获得的颜色会保留，不会自动更换坦克外观。</p>
+      <div class="skin-preview">
+        <button class="skin-swatch" id="skin-swatch" type="button" aria-label="切换皮肤颜色"></button>
+        <div class="skin-meta">
+          <span class="skin-cur" id="skin-cur">当前颜色 #1</span>
+          <button class="menu-btn small" id="skin-cycle" type="button">切换颜色</button>
+        </div>
+      </div>
+      <p class="skin-note">点击色块或「切换颜色」，在已解锁颜色之间循环切换。</p>
+    </div>
   </div>
 
   <!-- 游戏说明 -->
@@ -1625,10 +1740,11 @@
           <h3>玩法目标</h3>
           <p>驾驶坦克穿过随机生成的迷宫，走进金色终点即可进入下一关。每关的地图、敌人和道具都会重新随机生成。</p>
           <ul class="rule-list">
-            <li>生命值最多 3 点，<b>跨关保留</b>；只有死亡后重来才会回满。</li>
+            <li>生命值基础 3 点（改装最高 +3，共 6 点），<b>跨关保留</b>；只有死亡后重来才会回满。</li>
             <li>掉进坑里会直接死亡；生命归零同样结束本局。</li>
             <li>每关都有计时，进入下一关后自动累计；主界面会显示累计游玩总时间与最高纪录的最短通关用时。</li>
             <li>最高关卡纪录会自动保存在本机，主界面与游戏内都会显示。</li>
+            <li>未死亡时退出游戏或关闭页面会保留当前进度；下次进入主界面可点「继续游戏」接着上次的关卡、生命和道具玩，死亡或开始新游戏会清除存档。</li>
             <li>每 5 关出现一次 BOSS；进入下一关时，出生房间不会刷新怪物。</li>
             <li>每关的随机种子号决定地图布局（同一号码地图相同），但怪物、掉落与皮肤不受种子影响。</li>
             <li>死亡界面会显示本局到达的关卡与一句鼓励语，可重新开始或返回主菜单。</li>
@@ -1711,9 +1827,11 @@
             <li>炸弹放置 2 秒后爆炸：普通炸弹覆盖 3×3 并留下坑，十炸弹为十字 3 格且不留坑。</li>
             <li>推箱可推入坑中填路；推箱道具在面前一格生成推箱，面前是坑时直接填坑。</li>
             <li>子弹会被墙和箱子挡住；子弹射程 7 格。</li>
-            <li>击败 BOSS 有 25% 概率掉落一种随机颜色的坦克皮肤（共 64 色），可在主界面点击颜色圆点切换。</li>
-            <li>BOSS 关若种子号为顺子（如 123、321），击杀 BOSS 必定掉落一个随机配件；配件可在主界面「坦克改装」中升级射程 / 弹夹 / 移速 / 血量。</li>
-            <li>改装每项最高 10 级：射程每级 +0.5 格、弹夹每级 +1 发、移速每级 +6%、血量每级 +1 点。</li>
+            <li>击败 BOSS 有 25% 概率掉落一种随机颜色的坦克皮肤（共 64 色），获得的颜色会保留，可在主界面「皮肤」中切换。</li>
+            <li>BOSS 关若种子号为顺子（如 123、321），击杀 BOSS 必定掉落一个随机配件；配件可在主界面「配件安装」中升级射程 / 弹夹 / 移速 / 血量。</li>
+            <li>改装每项最高 3 级：射程每级 +0.5 格、弹夹每级 +1 发、移速每级 +6%、血量每级 +1 点（生命最高 6 点）。</li>
+            <li>改装按使用消耗耐久（射程开火 / 弹夹换弹 / 移速移动 / 血量受伤），耐久耗尽掉 1 级并回满，配件不退还。</li>
+            <li>每轮游戏进行中（含未结束的存档）无法更换配件，只有本局结束后才能继续改装。</li>
             <li>种子号含连续 666 或 888 的 BOSS 关，击杀 BOSS 额外获得成就奖杯 🏆。</li>
             <li>拥有的奖杯会在每次进入主菜单时从天上落下并发出清脆碰撞声，可用鼠标或手指拖动、甩飞。</li>
             <li>游戏内的开火、命中、受伤、换弹、技能、拾取、开门、奖杯与配件等交互都有音效。</li>
@@ -1780,6 +1898,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=1.1" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=1.4" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>

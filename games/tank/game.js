@@ -434,10 +434,18 @@ const UPGRADE_KEY = 'tank_upgrades'
 const TROPHY_KEY = 'tank_trophies'
 const PART_TRACKS = ['range', 'mag', 'speed', 'hp']
 const PART_NAMES = { range: '射程', mag: '弹夹', speed: '移速', hp: '血量' }
-const UPGRADE_MAX = 10
+const UPGRADE_MAX = 3
+// 每级提供的耐久上限（按使用消耗）；射程按测试要求设为 30
+const DUR_PER_LEVEL = { range: 30, mag: 12, speed: 24, hp: 5 }
+const DUR_KEY = 'tank_upgrade_dur'
+// 移速耐久：每移动这么多像素扣 1 点
+const DUR_DIST_STEP = 600
 
 let parts = { range: 0, mag: 0, speed: 0, hp: 0 }
 let upgrades = { range: 0, mag: 0, speed: 0, hp: 0 }
+let durability = { range: 0, mag: 0, speed: 0, hp: 0 }
+let speedDurAcc = 0
+let durSaveAt = 0
 let trophies = 0
 
 function loadProgress() {
@@ -461,6 +469,24 @@ function loadProgress() {
   } catch {
     /* 忽略 */
   }
+  // 耐久：没有存档时按当前等级补满
+  let durLoaded = false
+  try {
+    const d = JSON.parse(localStorage.getItem(DUR_KEY) || 'null')
+    if (d && typeof d === 'object') {
+      durLoaded = true
+      for (const k of PART_TRACKS) {
+        const max = upgrades[k] * DUR_PER_LEVEL[k]
+        const v = Number(d[k])
+        durability[k] = Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : max
+      }
+    }
+  } catch {
+    /* 忽略 */
+  }
+  if (!durLoaded) {
+    for (const k of PART_TRACKS) durability[k] = upgrades[k] * DUR_PER_LEVEL[k]
+  }
   try {
     const t = Number(localStorage.getItem(TROPHY_KEY))
     if (Number.isInteger(t) && t > 0) trophies = t
@@ -473,10 +499,36 @@ function saveProgress() {
   try {
     localStorage.setItem(PARTS_KEY, JSON.stringify(parts))
     localStorage.setItem(UPGRADE_KEY, JSON.stringify(upgrades))
+    localStorage.setItem(DUR_KEY, JSON.stringify(durability))
     localStorage.setItem(TROPHY_KEY, String(trophies))
   } catch {
     /* 忽略 */
   }
+}
+
+// 消耗某条改装的耐久；耗尽则掉 1 级并回满该级耐久（配件不退还）
+function spendDurability(k, amount = 1) {
+  if (!PART_TRACKS.includes(k) || upgrades[k] <= 0) return
+  durability[k] = Math.max(0, durability[k] - amount)
+  if (durability[k] <= 0) {
+    upgrades[k]--
+    durability[k] = upgrades[k] * DUR_PER_LEVEL[k]
+    if (player) player.speed = playerSpeed()
+    if (k === 'hp') hp = Math.min(hp, maxHp())
+    if (k === 'mag') ammo = Math.min(ammo, magSize())
+    updateUpgradeUI()
+    updateHud()
+    saveProgress()
+    showToast(`${PART_NAMES[k]}配件耐久耗尽，降为 Lv.${upgrades[k]}`)
+  } else if (Date.now() - durSaveAt > 5000) {
+    durSaveAt = Date.now()
+    saveProgress()
+  }
+}
+
+// 每轮游戏进行中（含未死亡的存档）不能更换配件
+function isUpgradeLocked() {
+  return (!dead && started) || readRunSave() !== null
 }
 
 // ---------- 杀怪统计（近战 / 远程 / BOSS） ----------
@@ -522,6 +574,70 @@ function playerSpeed() {
 }
 
 loadProgress()
+
+// ---------- 单局进度存档：未死亡退出时保留 ----------
+const RUN_SAVE_KEY = 'tank_run_save_v1'
+const RUN_SAVE_VERSION = 2
+
+function readRunSave() {
+  try {
+    const d = JSON.parse(localStorage.getItem(RUN_SAVE_KEY) || 'null')
+    if (!d || (d.v !== 1 && d.v !== 2)) return null
+    if (!Number.isInteger(d.level) || d.level < 1) return null
+    if (!Number.isInteger(d.seed)) return null
+    return d
+  } catch {
+    return null
+  }
+}
+
+function saveRunProgress() {
+  if (!started || dead || !player || !map) return
+  try {
+    localStorage.setItem(
+      RUN_SAVE_KEY,
+      JSON.stringify({
+        v: RUN_SAVE_VERSION,
+        level,
+        seed,
+        hp,
+        ammo,
+        inventory: inventory.map((v) => (Number.isInteger(v) ? v : null)),
+        runRecord,
+        totalTime,
+        // 以下为完整关卡状态：继续游戏时原样恢复，避免敌人/BOSS 重生刷奖励
+        levelTime,
+        doorOpen,
+        armedSlot,
+        infiniteAmmoTimer,
+        slowTimer,
+        player: { x: player.x, y: player.y, angle: player.angle, turret: player.turret },
+        mapMeta: {
+          w: map.w,
+          h: map.h,
+          start: map.start,
+          goal: map.goal,
+          rooms: map.rooms || [],
+        },
+        tiles: Array.from(map.tiles),
+        enemies: enemies.map((e) => ({
+          ...e,
+          roomTiles: Array.isArray(e.roomTiles) ? e.roomTiles.slice() : [],
+        })),
+      })
+    )
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function clearRunProgress() {
+  try {
+    localStorage.removeItem(RUN_SAVE_KEY)
+  } catch {
+    /* 忽略 */
+  }
+}
 
 let map = null
 let player = null
@@ -763,6 +879,7 @@ function startReload() {
   if (reloading || ammo >= magSize()) return
   reloading = true
   reloadTimer = RELOAD_TIME
+  spendDurability('mag', 1)
   sfx('reload')
   updateHud()
 }
@@ -770,6 +887,8 @@ function startReload() {
 // 掉进坑里/生命归零：先弹死亡界面，由玩家选择重来
 function die() {
   if (dead) return
+  // 死亡即结束本局，清除未完成的进度存档
+  clearRunProgress()
   if (level > bestLevel) {
     bestLevel = level
     saveBest(bestLevel)
@@ -784,11 +903,13 @@ function die() {
   if (deathLevelEl) deathLevelEl.textContent = `到达第 ${level} 关`
   if (deathScreenEl) deathScreenEl.classList.remove('hidden')
   updateHud()
+  saveProgress()
 }
 
 // 死亡界面/暂停菜单点「重来」：回到第 1 关重新开始
 function restartRun() {
   sfx('ui')
+  clearRunProgress()
   level = 1
   runRecord = 1
   dead = false
@@ -804,6 +925,8 @@ function restartRun() {
 
 // 死亡界面/暂停菜单点「主菜单」：重置本局并回到主界面
 function backToMenu() {
+  // 未死亡时先保存进度，下次可从主界面继续
+  saveRunProgress()
   started = false
   level = 1
   runRecord = 1
@@ -819,6 +942,8 @@ function backToMenu() {
   if (deathScreenEl) deathScreenEl.classList.add('hidden')
   if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
   if (helpScreenEl) helpScreenEl.classList.add('hidden')
+  if (upgradeScreenEl) upgradeScreenEl.classList.add('hidden')
+  if (skinScreenEl) skinScreenEl.classList.add('hidden')
   if (menuScreenEl) menuScreenEl.classList.remove('hidden')
   updateMenuStats()
   updateMenuColor()
@@ -2250,6 +2375,7 @@ function tryShootOnce() {
     return false
   }
   shoot()
+  spendDurability('range', 1)
   fireCd = FIRE_INTERVAL
   if (infiniteAmmoTimer > 0) {
     updateHud()
@@ -2692,6 +2818,7 @@ function updateEnemyBullets(dt) {
 function damagePlayer(n = 1) {
   if (invuln > 0 || diedThisFrame) return
   hp -= n
+  spendDurability('hp', 1)
   sfx('hurt')
   invuln = 0.8
   playerHitFlash = 0.35
@@ -2876,6 +3003,7 @@ function update(dt) {
         saveBestTime(bestTime)
       }
       newLevel()
+      saveProgress()
     }
     if (transition <= 0) {
       transition = 0
@@ -2894,6 +3022,7 @@ function update(dt) {
   if (playSaveAcc >= 5) {
     playSaveAcc = 0
     savePlayTime()
+    saveRunProgress()
   }
   updateTimerHud()
 
@@ -2941,6 +3070,8 @@ function update(dt) {
   const forwardDown = keys.has(pcBindings.forward) || mouseHeld.has(pcBindings.forward)
   const backwardDown = keys.has(pcBindings.backward) || mouseHeld.has(pcBindings.backward)
   const dir = (forwardDown ? 1 : 0) - (backwardDown ? 1 : 0)
+  const prevX = player.x
+  const prevY = player.y
   if (useStick && stickMag > 0.1) {
     const speed = player.speed * (slowTimer > 0 ? 0.2 : 1) * Math.min(1, stickMag)
     const step = speed * dt
@@ -2952,6 +3083,16 @@ function update(dt) {
     // 分轴移动，贴墙时可以沿墙滑动；撞到推箱会尝试推动
     moveAxis(Math.cos(player.angle) * step, 0)
     moveAxis(0, Math.sin(player.angle) * step)
+  }
+  // 移速改装按实际移动距离消耗耐久
+  if (upgrades.speed > 0) {
+    speedDurAcc += Math.hypot(player.x - prevX, player.y - prevY)
+    while (speedDurAcc >= DUR_DIST_STEP && upgrades.speed > 0) {
+      speedDurAcc -= DUR_DIST_STEP
+      spendDurability('speed', 1)
+    }
+  } else {
+    speedDurAcc = 0
   }
 
   pickupItem()
@@ -3521,6 +3662,7 @@ function frame(now) {
 const menuScreenEl = document.getElementById('menu-screen')
 const helpScreenEl = document.getElementById('help-screen')
 const startBtn = document.getElementById('start-btn')
+const continueBtn = document.getElementById('continue-btn')
 const helpBtn = document.getElementById('help-btn')
 const helpBackBtn = document.getElementById('help-back')
 const tutorialScreenEl = document.getElementById('tutorial-screen')
@@ -3566,6 +3708,7 @@ function updateMenuStats() {
   if (menuBestTimeEl) menuBestTimeEl.textContent = bestTime === null ? '--' : formatTime(bestTime)
   if (menuTotalTimeEl) menuTotalTimeEl.textContent = formatDuration(totalPlayTime)
   updateKillStats()
+  updateContinueUI()
 }
 
 function startGame() {
@@ -3573,12 +3716,151 @@ function startGame() {
   initAudio()
   sfx('ui')
   started = true
+  level = 1
+  runRecord = 1
+  totalTime = 0
   hp = maxHp()
+  inventory = [null, null, null]
+  armedSlot = -1
+  paused = false
+  dead = false
+  clearRunProgress()
   if (menuScreenEl) menuScreenEl.classList.add('hidden')
   if (helpScreenEl) helpScreenEl.classList.add('hidden')
+  if (upgradeScreenEl) upgradeScreenEl.classList.add('hidden')
+  if (skinScreenEl) skinScreenEl.classList.add('hidden')
+}
+
+// 完整恢复关卡状态：地图格子、敌人/BOSS、玩家位置与关卡计时
+function restoreLevelState(save) {
+  const meta = save.mapMeta
+  map = {
+    w: meta.w,
+    h: meta.h,
+    tiles: Uint8Array.from(save.tiles),
+    start: meta.start,
+    goal: meta.goal,
+    rooms: Array.isArray(meta.rooms) ? meta.rooms : [],
+  }
+  seed = save.seed
+  doorOpen = !!save.doorOpen
+  startPos = tileCenter(map.start)
+  goalPos = tileCenter(map.goal)
+  switches = []
+  for (let i = 0; i < map.tiles.length; i++) {
+    if (map.tiles[i] === T.SWITCH) switches.push(tileCenter(i))
+  }
+
+  const p = save.player || {}
+  player = {
+    x: Number.isFinite(p.x) ? p.x : startPos.x,
+    y: Number.isFinite(p.y) ? p.y : startPos.y,
+    angle: Number.isFinite(p.angle) ? p.angle : 0,
+    turret: Number.isFinite(p.turret) ? p.turret : 0,
+    speed: playerSpeed(),
+    radius: 11,
+  }
+  touchAim.used = false
+  touchAim.active = false
+  bullets = []
+  particles = []
+  fireCd = 0
+  muzzleFlash = 0
+  reloading = false
+  reloadTimer = 0
+  invuln = 0
+  playerHitFlash = 0
+  enemyBullets = []
+  diedThisFrame = false
+  bombs = []
+  explosions = []
+  laserBeam = null
+  infiniteAmmoTimer = Number.isFinite(save.infiniteAmmoTimer) ? save.infiniteAmmoTimer : 0
+  slowTimer = Number.isFinite(save.slowTimer) ? save.slowTimer : 0
+  levelTime = Number.isFinite(save.levelTime) ? save.levelTime : 0
+  timerHudTick = -1
+  transition = 0
+  transitionAdvanced = false
+  dead = false
+  armedSlot = Number.isInteger(save.armedSlot) ? save.armedSlot : -1
+  // 恢复敌人列表（含 BOSS 存活状态与血量），已击杀的不会重生
+  enemies = (Array.isArray(save.enemies) ? save.enemies : []).map((e) => ({
+    ...e,
+    hitFlash: 0,
+    roomTiles: Array.isArray(e.roomTiles) ? e.roomTiles : [],
+  }))
+  mouse.x = player.x + Math.cos(player.angle) * 90
+  mouse.y = player.y + Math.sin(player.angle) * 90
+  updateHud()
+}
+
+// 从上次未死亡的进度继续：恢复关卡、生命、弹药与道具
+function continueRun() {
+  const save = readRunSave()
+  if (!save) {
+    updateContinueUI()
+    return
+  }
+  initAudio()
+  sfx('ui')
+  started = true
+  paused = false
+  dead = false
+  firing = false
+  level = save.level
+  runRecord = Math.max(save.level, Number.isInteger(save.runRecord) ? save.runRecord : save.level)
+  totalTime = Number.isFinite(save.totalTime) && save.totalTime > 0 ? save.totalTime : 0
+  hp = Math.max(1, Math.min(maxHp(), Number.isFinite(save.hp) ? Math.floor(save.hp) : maxHp()))
+  const inv = Array.isArray(save.inventory) ? save.inventory : []
+  inventory = [0, 1, 2].map((i) =>
+    Number.isInteger(inv[i]) && ITEM_TYPES.includes(inv[i]) ? inv[i] : null
+  )
+  if (menuScreenEl) menuScreenEl.classList.add('hidden')
+  if (helpScreenEl) helpScreenEl.classList.add('hidden')
+  if (deathScreenEl) deathScreenEl.classList.add('hidden')
+  if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
+  if (upgradeScreenEl) upgradeScreenEl.classList.add('hidden')
+  if (skinScreenEl) skinScreenEl.classList.add('hidden')
+  if (save.v === 2 && Array.isArray(save.tiles) && save.mapMeta && Array.isArray(save.enemies)) {
+    // 完整恢复：地图、敌人/BOSS、玩家位置与计时
+    restoreLevelState(save)
+  } else {
+    // 旧存档：只能按种子重建关卡
+    armedSlot = -1
+    newLevel(save.seed)
+  }
+  if (Number.isFinite(save.ammo)) {
+    ammo = Math.max(0, Math.min(magSize(), Math.floor(save.ammo)))
+    if (ammo === 0) startReload()
+    else updateHud()
+  }
+}
+
+// 主界面：有未死亡的存档时显示「继续游戏」，并把开始按钮改为新游戏
+function updateContinueUI() {
+  const save = readRunSave()
+  if (continueBtn) {
+    continueBtn.classList.toggle('hidden', !save)
+    continueBtn.classList.toggle('primary', !!save)
+    if (save) {
+      continueBtn.textContent = '继续游戏'
+      continueBtn.title = `继续第 ${save.level} 关`
+      continueBtn.setAttribute('aria-label', `继续游戏，第 ${save.level} 关`)
+    }
+  }
+  if (startBtn) {
+    if (save) {
+      startBtn.textContent = '新游戏'
+      startBtn.classList.remove('primary')
+    } else {
+      startBtn.textContent = '开始游戏'
+      startBtn.classList.add('primary')
+    }
+  }
 }
 
 if (startBtn) startBtn.addEventListener('click', startGame)
+if (continueBtn) continueBtn.addEventListener('click', continueRun)
 if (helpBtn) {
   helpBtn.addEventListener('click', () => {
     sfx('ui')
@@ -4409,15 +4691,21 @@ if (fullscreenBtn) {
   updateFullscreenBtn()
 }
 
-// ---------- 皮肤：主界面换色 / BOSS 掉落 ----------
-const swatchEl = document.getElementById('color-swatch')
-const colorCountEl = document.getElementById('color-count')
+// ---------- 皮肤：独立界面换色 / BOSS 掉落 ----------
+const skinScreenEl = document.getElementById('skin-screen')
+const skinSwatchEl = document.getElementById('skin-swatch')
+const skinCountEl = document.getElementById('skin-count')
+const skinCurEl = document.getElementById('skin-cur')
+const skinBackBtn = document.getElementById('skin-back')
+const skinCycleBtn = document.getElementById('skin-cycle')
+const skinMenuBtn = document.getElementById('skin-menu-btn')
 const toastEl = document.getElementById('toast')
 let toastTimer = 0
 
 function updateMenuColor() {
-  if (swatchEl) swatchEl.style.background = tankPalette().body
-  if (colorCountEl) colorCountEl.textContent = `${unlockedSkins.size} / ${SKIN_TOTAL}`
+  if (skinSwatchEl) skinSwatchEl.style.background = tankPalette().body
+  if (skinCountEl) skinCountEl.textContent = `已解锁 ${unlockedSkins.size} / ${SKIN_TOTAL}`
+  if (skinCurEl) skinCurEl.textContent = `当前颜色 #${tankSkin + 1}`
 }
 
 function showToast(text) {
@@ -4428,18 +4716,16 @@ function showToast(text) {
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600)
 }
 
-// 击败 BOSS：随机解锁一种还没有的颜色，并立即换上
+// 击败 BOSS：随机解锁一种还没有的颜色（不自动更换当前外观）
 function unlockRandomSkin() {
   const locked = []
   for (let i = 0; i < SKIN_TOTAL; i++) if (!unlockedSkins.has(i)) locked.push(i)
   if (!locked.length) return false
   const pick = locked[Math.floor(Math.random() * locked.length)]
   unlockedSkins.add(pick)
-  tankSkin = pick
   saveSkins()
-  saveSkin()
   updateMenuColor()
-  showToast(`解锁新坦克颜色！(${unlockedSkins.size}/${SKIN_TOTAL})`)
+  showToast(`解锁新坦克颜色！(${unlockedSkins.size}/${SKIN_TOTAL})，可在「皮肤」中切换`)
   sfx('level')
   return true
 }
@@ -4455,7 +4741,26 @@ function cycleSkin() {
   sfx('ui')
 }
 
-if (swatchEl) swatchEl.addEventListener('click', cycleSkin)
+function openSkinScreen() {
+  if (!skinScreenEl) return
+  updateMenuColor()
+  skinScreenEl.classList.remove('hidden')
+  if (menuScreenEl) menuScreenEl.classList.add('hidden')
+  sfx('ui')
+}
+
+function closeSkinScreen() {
+  if (!skinScreenEl) return
+  skinScreenEl.classList.add('hidden')
+  if (menuScreenEl) menuScreenEl.classList.remove('hidden')
+  updateMenuStats()
+  sfx('ui')
+}
+
+if (skinSwatchEl) skinSwatchEl.addEventListener('click', cycleSkin)
+if (skinCycleBtn) skinCycleBtn.addEventListener('click', cycleSkin)
+if (skinBackBtn) skinBackBtn.addEventListener('click', closeSkinScreen)
+if (skinMenuBtn) skinMenuBtn.addEventListener('click', openSkinScreen)
 updateMenuColor()
 
 // ---------- 分享 ----------
@@ -4558,8 +4863,78 @@ const upgradePartEls = {
   speed: document.getElementById('up-speed-parts'),
   hp: document.getElementById('up-hp-parts'),
 }
-const trophyEl = document.getElementById('menu-trophy')
+const upgradeDurEls = {
+  range: document.getElementById('up-range-dur'),
+  mag: document.getElementById('up-mag-dur'),
+  speed: document.getElementById('up-speed-dur'),
+  hp: document.getElementById('up-hp-dur'),
+}
+const upgradeScreenEl = document.getElementById('upgrade-screen')
+const upgradeBackBtn = document.getElementById('upgrade-back')
+const upgradeMenuBtn = document.getElementById('upgrade-menu-btn')
+const upgradeLockEl = document.getElementById('upgrade-lock')
+const trophyEl = document.getElementById('upgrade-trophy')
 const toyLayerEl = document.getElementById('trophy-layer')
+
+function updateUpgradeUI() {
+  const locked = isUpgradeLocked()
+  for (const k of PART_TRACKS) {
+    const lv = upgrades[k]
+    const lvEl = upgradeLvEls[k]
+    if (lvEl) lvEl.textContent = lv >= UPGRADE_MAX ? 'MAX' : `Lv.${lv}`
+    const pEl = upgradePartEls[k]
+    if (pEl) pEl.textContent = `配件 ×${parts[k]}`
+    const durMax = lv * DUR_PER_LEVEL[k]
+    const durEl = upgradeDurEls[k]
+    if (durEl) durEl.textContent = durMax > 0 ? `耐久 ${durability[k]}/${durMax}` : '耐久 --'
+    const btn = upgradeBtns[k]
+    if (btn) btn.disabled = locked || parts[k] < 1 || lv >= UPGRADE_MAX
+  }
+  if (trophyEl) trophyEl.textContent = String(trophies)
+  if (upgradeLockEl) upgradeLockEl.classList.toggle('hidden', !locked)
+}
+
+// 花 1 个配件升 1 级（本局进行中禁止改装）
+function buyUpgrade(k) {
+  if (!PART_TRACKS.includes(k)) return
+  if (isUpgradeLocked()) {
+    showToast('本局进行中，无法更换配件')
+    return
+  }
+  if (upgrades[k] >= UPGRADE_MAX || parts[k] < 1) return
+  parts[k]--
+  upgrades[k]++
+  durability[k] = Math.min(upgrades[k] * DUR_PER_LEVEL[k], durability[k] + DUR_PER_LEVEL[k])
+  if (player) player.speed = playerSpeed()
+  saveProgress()
+  updateUpgradeUI()
+  sfx('ui')
+}
+
+// 配件安装独立界面
+function openUpgradeScreen() {
+  if (!upgradeScreenEl) return
+  updateUpgradeUI()
+  upgradeScreenEl.classList.remove('hidden')
+  if (menuScreenEl) menuScreenEl.classList.add('hidden')
+  sfx('ui')
+}
+
+function closeUpgradeScreen() {
+  if (!upgradeScreenEl) return
+  upgradeScreenEl.classList.add('hidden')
+  if (menuScreenEl) menuScreenEl.classList.remove('hidden')
+  updateMenuStats()
+  sfx('ui')
+}
+
+for (const k of PART_TRACKS) {
+  const btn = upgradeBtns[k]
+  if (btn) btn.addEventListener('click', () => buyUpgrade(k))
+}
+if (upgradeBackBtn) upgradeBackBtn.addEventListener('click', closeUpgradeScreen)
+if (upgradeMenuBtn) upgradeMenuBtn.addEventListener('click', openUpgradeScreen)
+updateUpgradeUI()
 
 // ---------- 主界面奖杯：每次进菜单从天上掉下来，可拖动 / 甩飞 ----------
 const TROPHY_SIZE = 46
@@ -4723,35 +5098,6 @@ addEventListener('resize', () => {
   }
 })
 
-function updateUpgradeUI() {
-  for (const k of PART_TRACKS) {
-    const lv = upgrades[k]
-    const lvEl = upgradeLvEls[k]
-    if (lvEl) lvEl.textContent = lv >= UPGRADE_MAX ? 'MAX' : `Lv.${lv}`
-    const pEl = upgradePartEls[k]
-    if (pEl) pEl.textContent = `配件 ×${parts[k]}`
-    const btn = upgradeBtns[k]
-    if (btn) btn.disabled = parts[k] < 1 || lv >= UPGRADE_MAX
-  }
-  if (trophyEl) trophyEl.textContent = String(trophies)
-}
-
-// 花 1 个配件升 1 级
-function buyUpgrade(k) {
-  if (!PART_TRACKS.includes(k)) return
-  if (upgrades[k] >= UPGRADE_MAX || parts[k] < 1) return
-  parts[k]--
-  upgrades[k]++
-  saveProgress()
-  updateUpgradeUI()
-  sfx('ui')
-}
-
-for (const k of PART_TRACKS) {
-  const btn = upgradeBtns[k]
-  if (btn) btn.addEventListener('click', () => buyUpgrade(k))
-}
-updateUpgradeUI()
 spawnToys()
 
 // 击败 BOSS 掉落的随机配件
@@ -4812,3 +5158,9 @@ if ('serviceWorker' in navigator) {
       /* 非 HTTPS 环境下忽略 */
     })
 }
+
+// 未死亡时离开页面或切到后台：保留本局进度
+addEventListener('pagehide', saveRunProgress)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveRunProgress()
+})
