@@ -52,6 +52,28 @@ let noiseBuf = null
 // 所有游戏音效统一放大倍数（2 = 音量提高一倍）
 const SFX_VOLUME = 2
 
+// 声音设置（持久化，与设置界面联动）
+const SOUND_KEY = 'tank_sound_v1'
+let soundEnabled = true
+let soundVolume = 1
+try {
+  const d = JSON.parse(localStorage.getItem(SOUND_KEY) || 'null')
+  if (d && typeof d === 'object') {
+    if (typeof d.enabled === 'boolean') soundEnabled = d.enabled
+    if (Number.isFinite(d.volume)) soundVolume = Math.max(0, Math.min(2, d.volume))
+  }
+} catch {
+  /* 忽略 */
+}
+
+function saveSoundPrefs() {
+  try {
+    localStorage.setItem(SOUND_KEY, JSON.stringify({ enabled: soundEnabled, volume: soundVolume }))
+  } catch {
+    /* 忽略 */
+  }
+}
+
 // 首次用户操作时初始化 / 恢复音频上下文
 function initAudio() {
   if (!audioCtx) {
@@ -80,7 +102,7 @@ function sfxTone(type, from, to, dur, vol, delay = 0) {
   osc.type = type
   osc.frequency.setValueAtTime(Math.max(20, from), t0)
   if (to !== from) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t0 + dur)
-  const v = Math.min(1, vol * SFX_VOLUME)
+  const v = Math.min(1, vol * SFX_VOLUME * soundVolume)
   g.gain.setValueAtTime(0.0001, t0)
   g.gain.exponentialRampToValueAtTime(v, t0 + 0.006)
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
@@ -100,7 +122,7 @@ function sfxNoise(dur, vol, from, to, delay = 0) {
   f.frequency.setValueAtTime(Math.max(20, from), t0)
   f.frequency.exponentialRampToValueAtTime(Math.max(20, to), t0 + dur)
   const g = audioCtx.createGain()
-  const v = Math.min(1, vol * SFX_VOLUME)
+  const v = Math.min(1, vol * SFX_VOLUME * soundVolume)
   g.gain.setValueAtTime(0.0001, t0)
   g.gain.exponentialRampToValueAtTime(v, t0 + 0.005)
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
@@ -111,7 +133,7 @@ function sfxNoise(dur, vol, from, to, delay = 0) {
 
 // 统一音效入口
 function sfx(name) {
-  if (!audioCtx) return
+  if (!audioCtx || !soundEnabled) return
   switch (name) {
     case 'shoot':
       sfxTone('square', 720, 260, 0.07, 0.09)
@@ -356,10 +378,18 @@ function savePlayTime() {
   }
 }
 
-// ---------- 坦克皮肤（64 色） ----------
+// ---------- 坦克皮肤（64 色 + 特殊皮肤） ----------
 const SKIN_TOTAL = 64
 const SKIN_KEY = 'tank_skins'
 const SKIN_SELECT_KEY = 'tank_skin'
+const SPECIAL_KEY = 'tank_special_skins'
+// 特殊皮肤：id 从颜色数之后开始（64 = 蚊子，65 = 穿甲弹）
+const SKIN_MOSQUITO = SKIN_TOTAL
+const SKIN_AP = SKIN_TOTAL + 1
+const SPECIAL_SKINS = [
+  { id: SKIN_MOSQUITO, name: '蚊子' },
+  { id: SKIN_AP, name: '穿甲弹' },
+]
 // 用 HSL 均匀生成 64 种颜色
 const TANK_COLORS = (() => {
   const arr = []
@@ -374,6 +404,7 @@ const TANK_COLORS = (() => {
 
 let tankSkin = 0
 let unlockedSkins = new Set()
+let ownedSpecial = new Set()
 
 function loadSkins() {
   try {
@@ -390,9 +421,23 @@ function loadSkins() {
     /* 忽略 */
   }
   unlockedSkins.add(0)
+  // 特殊皮肤（蚊子 / 穿甲弹）
+  try {
+    const sraw = localStorage.getItem(SPECIAL_KEY)
+    if (sraw) {
+      const arr = JSON.parse(sraw)
+      if (Array.isArray(arr)) {
+        for (const v of arr) {
+          if (SPECIAL_SKINS.some((s) => s.id === v)) ownedSpecial.add(v)
+        }
+      }
+    }
+  } catch {
+    /* 忽略 */
+  }
   try {
     const cur = Number(localStorage.getItem(SKIN_SELECT_KEY))
-    if (Number.isInteger(cur) && unlockedSkins.has(cur)) tankSkin = cur
+    if (Number.isInteger(cur) && (unlockedSkins.has(cur) || ownedSpecial.has(cur))) tankSkin = cur
   } catch {
     /* 忽略 */
   }
@@ -401,6 +446,14 @@ function loadSkins() {
 function saveSkins() {
   try {
     localStorage.setItem(SKIN_KEY, JSON.stringify([...unlockedSkins]))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function saveSpecialSkins() {
+  try {
+    localStorage.setItem(SPECIAL_KEY, JSON.stringify([...ownedSpecial]))
   } catch {
     /* 忽略 */
   }
@@ -416,6 +469,14 @@ function saveSkin() {
 
 // 由色号推导车体四层颜色
 function tankPalette(idx = tankSkin) {
+  // “蚊子”：浅灰机身 + 深色细炮管
+  if (idx === SKIN_MOSQUITO) {
+    return { body: '#5a616b', turret: '#7d8590', barrel: '#3c4148', stroke: '#1f2328' }
+  }
+  // “穿甲弹”：钢灰机身 + 黄铜子弹头炮管
+  if (idx === SKIN_AP) {
+    return { body: '#4b5563', turret: '#6b7785', barrel: '#d9a441', stroke: '#242a32' }
+  }
   const c = TANK_COLORS[idx % SKIN_TOTAL]
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
   return {
@@ -427,6 +488,43 @@ function tankPalette(idx = tankSkin) {
 }
 
 loadSkins()
+
+// ---------- 金币（过关 / 击杀获得，商店消费） ----------
+const COINS_KEY = 'tank_coins_v1'
+let coins = 0
+
+function loadCoins() {
+  try {
+    const n = Number(localStorage.getItem(COINS_KEY))
+    if (Number.isFinite(n) && n > 0) coins = Math.floor(n)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function saveCoins() {
+  try {
+    localStorage.setItem(COINS_KEY, String(coins))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function updateCoinUI() {
+  const menuEl = document.getElementById('menu-coins')
+  const shopEl = document.getElementById('shop-coins')
+  if (menuEl) menuEl.textContent = String(coins)
+  if (shopEl) shopEl.textContent = String(coins)
+}
+
+function addCoins(n) {
+  if (!Number.isFinite(n) || n <= 0) return
+  coins += Math.floor(n)
+  saveCoins()
+  updateCoinUI()
+}
+
+loadCoins()
 
 // ---------- 改装系统（配件 / 升级 / 成就奖杯） ----------
 const PARTS_KEY = 'tank_parts'
@@ -1021,6 +1119,7 @@ function onEnemyKilled(e) {
   // 累计三类怪物的击杀数
   if (KILL_TYPES.includes(e.type)) {
     kills[e.type]++
+    addCoins(1)
     saveKills()
     updateKillStats()
   }
@@ -2353,9 +2452,10 @@ function inPit() {
 
 function shoot() {
   const a = player.turret
+  const muzzle = tankSkin === SKIN_MOSQUITO ? 39 : tankSkin === SKIN_AP ? 33 : 23
   bullets.push({
-    x: player.x + Math.cos(a) * 23,
-    y: player.y + Math.sin(a) * 23,
+    x: player.x + Math.cos(a) * muzzle,
+    y: player.y + Math.sin(a) * muzzle,
     vx: Math.cos(a) * BULLET_SPEED,
     vy: Math.sin(a) * BULLET_SPEED,
     traveled: 0,
@@ -2991,6 +3091,7 @@ function update(dt) {
     if (!transitionAdvanced && transition <= TRANSITION_FADE_OUT) {
       transitionAdvanced = true
       level++
+      addCoins(1)
       runRecord = Math.max(runRecord, level)
       if (level > bestLevel) {
         bestLevel = level
@@ -3305,13 +3406,34 @@ function drawTank() {
   ctx.translate(p.x, p.y)
   ctx.rotate(p.turret)
 
-  // 炮管
+  // 炮管（特殊皮肤有专属造型）
   ctx.fillStyle = pal.barrel
   ctx.strokeStyle = pal.stroke
   ctx.lineWidth = 1.5
-  pathRoundRect(6, -3, 17, 6, 2)
-  ctx.fill()
-  ctx.stroke()
+  if (tankSkin === SKIN_MOSQUITO) {
+    // 蚊子：细长炮管
+    pathRoundRect(6, -1.6, 32, 3.2, 1.6)
+    ctx.fill()
+    ctx.stroke()
+  } else if (tankSkin === SKIN_AP) {
+    // 穿甲弹：平底 + 锥形弹尖的子弹头造型
+    ctx.beginPath()
+    ctx.moveTo(6, -4)
+    ctx.lineTo(16, -4)
+    ctx.quadraticCurveTo(28, -3.6, 32, 0)
+    ctx.quadraticCurveTo(28, 3.6, 16, 4)
+    ctx.lineTo(6, 4)
+    ctx.closePath()
+    ctx.fill()
+    ctx.stroke()
+    // 弹壳环
+    ctx.fillStyle = pal.stroke
+    ctx.fillRect(10, -4, 2.6, 8)
+  } else {
+    pathRoundRect(6, -3, 17, 6, 2)
+    ctx.fill()
+    ctx.stroke()
+  }
 
   // 炮塔
   ctx.beginPath()
@@ -3324,8 +3446,9 @@ function drawTank() {
 
   // 开火闪光
   if (muzzleFlash > 0) {
+    const fx = tankSkin === SKIN_MOSQUITO ? 39 : tankSkin === SKIN_AP ? 33 : 23
     ctx.beginPath()
-    ctx.arc(23, 0, 6, 0, Math.PI * 2)
+    ctx.arc(fx, 0, tankSkin === SKIN_AP ? 5.5 : tankSkin === SKIN_MOSQUITO ? 5 : 6, 0, Math.PI * 2)
     ctx.fillStyle = `rgba(255, 220, 140, ${muzzleFlash / 0.06})`
     ctx.fill()
   }
@@ -3708,6 +3831,7 @@ function updateMenuStats() {
   if (menuBestTimeEl) menuBestTimeEl.textContent = bestTime === null ? '--' : formatTime(bestTime)
   if (menuTotalTimeEl) menuTotalTimeEl.textContent = formatDuration(totalPlayTime)
   updateKillStats()
+  updateCoinUI()
   updateContinueUI()
 }
 
@@ -3729,6 +3853,9 @@ function startGame() {
   if (helpScreenEl) helpScreenEl.classList.add('hidden')
   if (upgradeScreenEl) upgradeScreenEl.classList.add('hidden')
   if (skinScreenEl) skinScreenEl.classList.add('hidden')
+  if (shopScreenEl) shopScreenEl.classList.add('hidden')
+  if (settingsScreenEl) settingsScreenEl.classList.add('hidden')
+  if (soundScreenEl) soundScreenEl.classList.add('hidden')
 }
 
 // 完整恢复关卡状态：地图格子、敌人/BOSS、玩家位置与关卡计时
@@ -3875,6 +4002,101 @@ if (helpBackBtn) {
 }
 if (menuBestEl) updateMenuStats()
 
+// ---------- 设置 / 声音设置 ----------
+const settingsScreenEl = document.getElementById('settings-screen')
+const settingsMenuBtn = document.getElementById('settings-menu-btn')
+const settingsBackBtn = document.getElementById('settings-back')
+const soundScreenEl = document.getElementById('sound-screen')
+const soundMenuBtn = document.getElementById('sound-menu-btn')
+const soundBackBtn = document.getElementById('sound-back')
+const soundToggleBtn = document.getElementById('sound-toggle')
+const soundStateEl = document.getElementById('settings-sound-state')
+const keybindMenuBtn = document.getElementById('keybind-menu-btn')
+const SOUND_LEVEL_VALUES = [0.5, 1, 1.5]
+const soundVolBtns = [
+  document.getElementById('sound-vol-0'),
+  document.getElementById('sound-vol-1'),
+  document.getElementById('sound-vol-2'),
+]
+
+function isCoarsePointer() {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+}
+
+function updateSoundUI() {
+  if (soundToggleBtn) {
+    soundToggleBtn.textContent = soundEnabled ? '已开启' : '已关闭'
+    soundToggleBtn.classList.toggle('on', soundEnabled)
+  }
+  soundVolBtns.forEach((btn, i) => {
+    if (btn) btn.classList.toggle('on', Math.abs(soundVolume - SOUND_LEVEL_VALUES[i]) < 0.01)
+  })
+  if (soundStateEl) {
+    const label =
+      Math.abs(soundVolume - 0.5) < 0.01 ? '小' : Math.abs(soundVolume - 1.5) < 0.01 ? '大' : '中等'
+    soundStateEl.textContent = soundEnabled ? `音效开启 · ${label}` : '音效已关闭'
+  }
+}
+
+function openSettingsScreen() {
+  if (!settingsScreenEl) return
+  updateSoundUI()
+  settingsScreenEl.classList.remove('hidden')
+  sfx('ui')
+}
+
+function closeSettingsScreen() {
+  if (soundScreenEl) soundScreenEl.classList.add('hidden')
+  if (settingsScreenEl) settingsScreenEl.classList.add('hidden')
+  sfx('ui')
+}
+
+function openSoundScreen() {
+  if (!soundScreenEl) return
+  updateSoundUI()
+  soundScreenEl.classList.remove('hidden')
+  sfx('ui')
+}
+
+function closeSoundScreen() {
+  if (!soundScreenEl) return
+  soundScreenEl.classList.add('hidden')
+  updateSoundUI()
+  sfx('ui')
+}
+
+function toggleSound() {
+  soundEnabled = !soundEnabled
+  saveSoundPrefs()
+  updateSoundUI()
+  if (soundEnabled) sfx('ui')
+}
+
+function setSoundVolume(v) {
+  soundVolume = v
+  saveSoundPrefs()
+  updateSoundUI()
+  if (soundEnabled) sfx('ui')
+}
+
+// 桌面打开键盘 / 鼠标绑定，手机打开控件位置编辑
+function openKeySettings() {
+  closeSettingsScreen()
+  if (isCoarsePointer()) openLayoutEditor(true)
+  else openPcBindings()
+}
+
+if (settingsMenuBtn) settingsMenuBtn.addEventListener('click', openSettingsScreen)
+if (settingsBackBtn) settingsBackBtn.addEventListener('click', closeSettingsScreen)
+if (soundMenuBtn) soundMenuBtn.addEventListener('click', openSoundScreen)
+if (soundBackBtn) soundBackBtn.addEventListener('click', closeSoundScreen)
+if (soundToggleBtn) soundToggleBtn.addEventListener('click', toggleSound)
+soundVolBtns.forEach((btn, i) => {
+  if (btn) btn.addEventListener('click', () => setSoundVolume(SOUND_LEVEL_VALUES[i]))
+})
+if (keybindMenuBtn) keybindMenuBtn.addEventListener('click', openKeySettings)
+updateSoundUI()
+
 // ---------- 新手教程 ----------
 const TUTORIAL_STEPS = [
   {
@@ -3926,6 +4148,8 @@ const TUTORIAL_STEPS = [
 let tutorialStep = 0
 // 从暂停菜单打开时，关闭教程要回到暂停界面而不是直接开局
 let tutorialFromPause = false
+// 从设置界面打开时，最后一步只关闭教程，不直接开始游戏
+let tutorialFromSettings = false
 
 function renderTutorial() {
   const step = TUTORIAL_STEPS[tutorialStep]
@@ -3943,12 +4167,14 @@ function renderTutorial() {
   if (tutorialPrevBtn) tutorialPrevBtn.disabled = tutorialStep === 0
   if (tutorialNextBtn) {
     const last = tutorialStep === TUTORIAL_STEPS.length - 1
-    tutorialNextBtn.textContent = last ? (tutorialFromPause ? '返回游戏' : '开始游戏') : '下一步'
+    const lastLabel = tutorialFromPause ? '返回游戏' : tutorialFromSettings ? '完成' : '开始游戏'
+    tutorialNextBtn.textContent = last ? lastLabel : '下一步'
   }
 }
 
-function openTutorial(fromPause = false) {
+function openTutorial(fromPause = false, fromSettings = false) {
   tutorialFromPause = fromPause
+  tutorialFromSettings = fromSettings
   tutorialStep = 0
   if (tutorialScreenEl) tutorialScreenEl.classList.remove('hidden')
   renderTutorial()
@@ -3974,17 +4200,18 @@ function tutorialNext() {
     sfx('ui')
     return
   }
-  // 最后一步：主菜单进入则直接开始游戏；暂停进入则回到暂停界面
+  // 最后一步：主菜单/设置进入则直接开始游戏；暂停进入则回到暂停界面
   if (tutorialScreenEl) tutorialScreenEl.classList.add('hidden')
-  if (tutorialFromPause) {
+  if (tutorialFromPause || tutorialFromSettings) {
     tutorialFromPause = false
+    tutorialFromSettings = false
     sfx('ui')
   } else {
     startGame()
   }
 }
 
-if (tutorialBtn) tutorialBtn.addEventListener('click', () => openTutorial(false))
+if (tutorialBtn) tutorialBtn.addEventListener('click', () => openTutorial(false, true))
 if (tutorialFromPauseBtn) tutorialFromPauseBtn.addEventListener('click', () => openTutorial(true))
 if (tutorialCloseBtn) tutorialCloseBtn.addEventListener('click', closeTutorial)
 if (tutorialPrevBtn) tutorialPrevBtn.addEventListener('click', tutorialPrev)
@@ -4699,13 +4926,21 @@ const skinCurEl = document.getElementById('skin-cur')
 const skinBackBtn = document.getElementById('skin-back')
 const skinCycleBtn = document.getElementById('skin-cycle')
 const skinMenuBtn = document.getElementById('skin-menu-btn')
+const skinSpecialEl = document.getElementById('skin-special')
 const toastEl = document.getElementById('toast')
 let toastTimer = 0
 
 function updateMenuColor() {
   if (skinSwatchEl) skinSwatchEl.style.background = tankPalette().body
   if (skinCountEl) skinCountEl.textContent = `已解锁 ${unlockedSkins.size} / ${SKIN_TOTAL}`
-  if (skinCurEl) skinCurEl.textContent = `当前颜色 #${tankSkin + 1}`
+  if (skinCurEl) {
+    const sp = SPECIAL_SKINS.find((s) => s.id === tankSkin)
+    skinCurEl.textContent = sp ? `当前皮肤：${sp.name}` : `当前颜色 #${tankSkin + 1}`
+  }
+  if (skinSpecialEl) {
+    const list = SPECIAL_SKINS.map((s) => `${s.name}${ownedSpecial.has(s.id) ? '已拥有' : '未拥有'}`)
+    skinSpecialEl.textContent = `特殊皮肤：${list.join(' / ')}（商店 500 金币）`
+  }
 }
 
 function showToast(text) {
@@ -4730,15 +4965,25 @@ function unlockRandomSkin() {
   return true
 }
 
-// 主界面：在已解锁颜色之间循环切换
+// 主界面：在已解锁颜色（含特殊皮肤）之间循环切换
 function cycleSkin() {
-  const list = [...unlockedSkins].sort((a, b) => a - b)
+  const list = [...unlockedSkins, ...ownedSpecial].sort((a, b) => a - b)
   if (!list.length) return
   const idx = list.indexOf(tankSkin)
   tankSkin = list[(idx + 1) % list.length]
   saveSkin()
   updateMenuColor()
   sfx('ui')
+}
+
+// 解锁特殊皮肤（商店购买后调用），返回是否成功
+function unlockSpecialSkin(id) {
+  if (!SPECIAL_SKINS.some((s) => s.id === id)) return false
+  if (ownedSpecial.has(id)) return false
+  ownedSpecial.add(id)
+  saveSpecialSkins()
+  updateMenuColor()
+  return true
 }
 
 function openSkinScreen() {
@@ -4935,6 +5180,191 @@ for (const k of PART_TRACKS) {
 if (upgradeBackBtn) upgradeBackBtn.addEventListener('click', closeUpgradeScreen)
 if (upgradeMenuBtn) upgradeMenuBtn.addEventListener('click', openUpgradeScreen)
 updateUpgradeUI()
+
+// ---------- 商店（配件与特殊皮肤，5 小时刷新） ----------
+const SHOP_KEY = 'tank_shop_v1'
+const SHOP_PERIOD = 5 * 60 * 60 * 1000
+const SHOP_PART_PRICE = 30
+const SHOP_SKIN_PRICE = 500
+
+const shopScreenEl = document.getElementById('shop-screen')
+const shopMenuBtn = document.getElementById('shop-menu-btn')
+const shopBackBtn = document.getElementById('shop-back')
+const shopCountdownEl = document.getElementById('shop-countdown')
+const shopPartBtns = {
+  range: document.getElementById('shop-part-range'),
+  mag: document.getElementById('shop-part-mag'),
+  speed: document.getElementById('shop-part-speed'),
+  hp: document.getElementById('shop-part-hp'),
+}
+const shopPartOwnedEls = {
+  range: document.getElementById('shop-part-range-owned'),
+  mag: document.getElementById('shop-part-mag-owned'),
+  speed: document.getElementById('shop-part-speed-owned'),
+  hp: document.getElementById('shop-part-hp-owned'),
+}
+const shopPartStateEls = {
+  range: document.getElementById('shop-part-range-state'),
+  mag: document.getElementById('shop-part-mag-state'),
+  speed: document.getElementById('shop-part-speed-state'),
+  hp: document.getElementById('shop-part-hp-state'),
+}
+const shopSkinBtns = {
+  [SKIN_MOSQUITO]: document.getElementById('shop-skin-mosquito'),
+  [SKIN_AP]: document.getElementById('shop-skin-ap'),
+}
+const shopSkinStateEls = {
+  [SKIN_MOSQUITO]: document.getElementById('shop-skin-mosquito-state'),
+  [SKIN_AP]: document.getElementById('shop-skin-ap-state'),
+}
+
+let shopState = null
+let shopTimer = 0
+
+function newShopState() {
+  const sold = {}
+  for (const k of PART_TRACKS) sold[k] = false
+  return { expiresAt: Date.now() + SHOP_PERIOD, sold }
+}
+
+function saveShop() {
+  try {
+    localStorage.setItem(SHOP_KEY, JSON.stringify(shopState))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function loadShop() {
+  try {
+    const d = JSON.parse(localStorage.getItem(SHOP_KEY) || 'null')
+    if (d && Number.isFinite(d.expiresAt)) {
+      const sold = {}
+      for (const k of PART_TRACKS) sold[k] = !!(d.sold && d.sold[k])
+      shopState = { expiresAt: d.expiresAt, sold }
+      return
+    }
+  } catch {
+    /* 忽略 */
+  }
+  shopState = newShopState()
+  saveShop()
+}
+
+function ensureShopFresh() {
+  if (!shopState || !Number.isFinite(shopState.expiresAt) || Date.now() >= shopState.expiresAt) {
+    shopState = newShopState()
+    saveShop()
+  }
+}
+
+function shopRemainText() {
+  const total = Math.ceil(Math.max(0, shopState.expiresAt - Date.now()) / 1000)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+function updateShopUI() {
+  ensureShopFresh()
+  updateCoinUI()
+  if (shopCountdownEl) shopCountdownEl.textContent = `距刷新 ${shopRemainText()}`
+  for (const k of PART_TRACKS) {
+    const sold = !!shopState.sold[k]
+    const afford = coins >= SHOP_PART_PRICE
+    if (shopPartOwnedEls[k]) shopPartOwnedEls[k].textContent = String(parts[k])
+    if (shopPartStateEls[k]) {
+      shopPartStateEls[k].textContent = sold ? '已售罄' : afford ? '点击购买' : '金币不足'
+    }
+    if (shopPartBtns[k]) shopPartBtns[k].disabled = sold || !afford
+  }
+  for (const sp of SPECIAL_SKINS) {
+    const owned = ownedSpecial.has(sp.id)
+    const afford = coins >= SHOP_SKIN_PRICE
+    if (shopSkinStateEls[sp.id]) {
+      shopSkinStateEls[sp.id].textContent = owned ? '已拥有' : afford ? '点击购买' : '金币不足'
+    }
+    if (shopSkinBtns[sp.id]) shopSkinBtns[sp.id].disabled = owned || !afford
+  }
+}
+
+// 用金币购买 1 个配件（每种每个刷新周期限购 1 件）
+function buyShopPart(k) {
+  ensureShopFresh()
+  if (!PART_TRACKS.includes(k)) return
+  if (shopState.sold[k]) {
+    showToast('该配件已售罄，等待刷新')
+    return
+  }
+  if (coins < SHOP_PART_PRICE) {
+    showToast(`金币不足，需要 ${SHOP_PART_PRICE} 金币`)
+    return
+  }
+  parts[k]++
+  coins -= SHOP_PART_PRICE
+  shopState.sold[k] = true
+  saveProgress()
+  saveCoins()
+  saveShop()
+  updateUpgradeUI()
+  updateShopUI()
+  sfx('part')
+  showToast(`购买成功：${PART_NAMES[k]}配件`)
+}
+
+// 用金币购买特殊皮肤（永久拥有，不自动替换当前皮肤）
+function buyShopSkin(id) {
+  const sp = SPECIAL_SKINS.find((s) => s.id === id)
+  if (!sp || ownedSpecial.has(id)) return
+  if (coins < SHOP_SKIN_PRICE) {
+    showToast(`金币不足，需要 ${SHOP_SKIN_PRICE} 金币`)
+    return
+  }
+  if (!unlockSpecialSkin(id)) return
+  coins -= SHOP_SKIN_PRICE
+  saveCoins()
+  updateShopUI()
+  sfx('part')
+  showToast(`购买成功：${sp.name}皮肤，可在「皮肤」中切换`)
+}
+
+function openShopScreen() {
+  if (!shopScreenEl) return
+  ensureShopFresh()
+  updateShopUI()
+  shopScreenEl.classList.remove('hidden')
+  if (menuScreenEl) menuScreenEl.classList.add('hidden')
+  if (shopTimer) clearInterval(shopTimer)
+  shopTimer = setInterval(updateShopUI, 1000)
+  sfx('ui')
+}
+
+function closeShopScreen() {
+  if (!shopScreenEl) return
+  shopScreenEl.classList.add('hidden')
+  if (menuScreenEl) menuScreenEl.classList.remove('hidden')
+  if (shopTimer) {
+    clearInterval(shopTimer)
+    shopTimer = 0
+  }
+  updateMenuStats()
+  sfx('ui')
+}
+
+for (const k of PART_TRACKS) {
+  const btn = shopPartBtns[k]
+  if (btn) btn.addEventListener('click', () => buyShopPart(k))
+}
+for (const sp of SPECIAL_SKINS) {
+  const btn = shopSkinBtns[sp.id]
+  if (btn) btn.addEventListener('click', () => buyShopSkin(sp.id))
+}
+if (shopBackBtn) shopBackBtn.addEventListener('click', closeShopScreen)
+if (shopMenuBtn) shopMenuBtn.addEventListener('click', openShopScreen)
+
+loadShop()
+updateCoinUI()
 
 // ---------- 主界面奖杯：每次进菜单从天上掉下来，可拖动 / 甩飞 ----------
 const TROPHY_SIZE = 46

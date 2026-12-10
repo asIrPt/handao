@@ -18,6 +18,7 @@
 <meta property="og:image" content="./icon-512.png" />
 <meta name="twitter:card" content="summary" />
 <title>坦克尖兵 · 射击版</title>
+<!-- 版本规范：功能版本 x.y.0；bug 修复递增末位（x.y.z+1），同时更新下方版本号、脚本 ?v= 与 sw.js 缓存名 -->
 <style>
   html, body { height: 100%; }
   body {
@@ -354,7 +355,7 @@
     z-index: 200;
     overflow: auto;
   }
-  .help-screen { z-index: 210; background: rgba(8, 10, 14, 0.96); }
+  .help-screen { z-index: 210; background: radial-gradient(circle at 50% 0%, #1b212b, #0b0e13 70%); }
   /* 主界面用 margin:auto 居中：内容超高时从顶部开始滚动，避免上下被裁切 */
   .menu-screen {
     flex-direction: column;
@@ -388,6 +389,8 @@
   .k-melee { color: #ff9a9a; }
   .k-ranged { color: #c9a6ff; }
   .k-boss { color: #ff6b9d; }
+  .menu-coins { margin: 0; color: #93a6ba; font-size: 12px; }
+  .menu-coins b { color: #ffd97a; font-weight: 700; }
   .menu-actions { display: flex; flex-direction: column; gap: 12px; width: 240px; margin-top: 8px; }
   .menu-btn {
     padding: 13px 18px;
@@ -458,7 +461,7 @@
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(8, 10, 14, 0.94);
+    background: radial-gradient(circle at 50% 0%, #1b212b, #0b0e13 70%);
   }
   .upgrade-screen.hidden { display: none; }
   .upgrade-card {
@@ -493,7 +496,7 @@
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(8, 10, 14, 0.94);
+    background: radial-gradient(circle at 50% 0%, #1b212b, #0b0e13 70%);
   }
   .skin-screen.hidden { display: none; }
   .skin-card {
@@ -529,6 +532,151 @@
   .skin-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
   .skin-cur { font-size: 13px; color: #eaf2fa; font-weight: 600; }
   .skin-note { margin: 0; font-size: 11px; line-height: 1.6; color: #6d7f92; }
+  .skin-special { margin: 0; font-size: 11px; line-height: 1.6; color: #8fd0ff; }
+  /* 商店 */
+  .shop-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 212;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: radial-gradient(circle at 50% 0%, #1b212b, #0b0e13 70%);
+  }
+  .shop-screen.hidden { display: none; }
+  .shop-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(820px, 96vw);
+    max-height: 92vh;
+    overflow: auto;
+    padding: 18px 20px 20px;
+    background: rgba(18, 22, 29, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+  }
+  .shop-head { display: flex; align-items: center; gap: 14px; }
+  .shop-head h2 { margin: 0; font-size: 17px; letter-spacing: 2px; color: #eaf2fa; }
+  .shop-head .menu-btn { margin-left: auto; }
+  .shop-coins { font-size: 13px; color: #ffd97a; font-weight: 600; }
+  .shop-desc { margin: 0; font-size: 12px; line-height: 1.6; color: #8fa4b8; }
+  .shop-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .shop-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 10px 6px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #dfe6ee;
+    cursor: pointer;
+    font: 600 12px "Microsoft YaHei", system-ui, sans-serif;
+  }
+  .shop-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+  .shop-item:disabled { opacity: 0.45; cursor: default; }
+  .shop-name { font-size: 13px; color: #eaf2fa; }
+  .shop-owned { font-size: 10px; color: #8fa4b8; }
+  .shop-price { font-size: 12px; color: #ffcd5a; font-weight: 700; }
+  .shop-state { font-size: 10px; color: #8fd0ff; }
+  .shop-item:disabled .shop-state { color: #6d7f92; }
+  .shop-subtitle { margin: 2px 0 0; font-size: 13px; color: #c6d1dd; letter-spacing: 1px; }
+  .shop-skins { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .shop-skin {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #dfe6ee;
+    cursor: pointer;
+    font: 600 12px "Microsoft YaHei", system-ui, sans-serif;
+    text-align: left;
+  }
+  .shop-skin:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+  .shop-skin:disabled { opacity: 0.55; cursor: default; }
+  .shop-skin-name { font-size: 14px; color: #eaf2fa; }
+  .shop-skin-desc { font-size: 10px; color: #8fa4b8; }
+  .shop-skin-price { font-size: 12px; color: #ffcd5a; font-weight: 700; }
+  .shop-skin-state { font-size: 10px; color: #8fd0ff; }
+  /* 设置 / 声音设置 */
+  .settings-screen,
+  .sound-screen {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: radial-gradient(circle at 50% 0%, #1b212b, #0b0e13 70%);
+    overflow: auto;
+  }
+  .settings-screen { z-index: 205; }
+  .sound-screen { z-index: 218; }
+  .settings-screen.hidden,
+  .sound-screen.hidden { display: none; }
+  .settings-card,
+  .sound-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 20px 20px;
+    background: rgba(18, 22, 29, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+  }
+  .settings-card { width: min(760px, 96vw); }
+  .sound-card { width: min(520px, 96vw); }
+  .settings-head,
+  .sound-head { display: flex; align-items: center; gap: 14px; }
+  .settings-head h2,
+  .sound-head h2 { margin: 0; font-size: 17px; letter-spacing: 2px; color: #eaf2fa; }
+  .settings-head .menu-btn,
+  .sound-head .menu-btn { margin-left: auto; }
+  .settings-desc,
+  .sound-note { margin: 0; font-size: 12px; line-height: 1.6; color: #8fa4b8; }
+  .settings-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .settings-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #dfe6ee;
+    cursor: pointer;
+    text-align: left;
+    font: 600 13px "Microsoft YaHei", system-ui, sans-serif;
+  }
+  .settings-item:hover { background: rgba(255, 255, 255, 0.12); }
+  .settings-item:active { transform: scale(0.98); }
+  .settings-name { font-size: 14px; color: #eaf2fa; }
+  .settings-sub { font-size: 10.5px; color: #8fa4b8; }
+  .sound-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .sound-label { font-size: 13px; color: #eaf2fa; font-weight: 600; }
+  .sound-levels { display: flex; gap: 8px; }
+  .sound-levels .menu-btn { min-width: 54px; }
+  .sound-levels .menu-btn.on,
+  #sound-toggle.on { background: #ffcd5a; color: #1a1f27; border-color: transparent; }
   /* 可拖动 / 甩动的奖杯 */
   .trophy-layer {
     position: fixed;
@@ -906,7 +1054,7 @@
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(8, 10, 14, 0.93);
+    background: radial-gradient(circle at 50% 0%, #1b212b, #0b0e13 70%);
     overflow: auto;
   }
   .pcbind-screen.hidden { display: none; }
@@ -1491,7 +1639,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">1.4</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">1.6.0</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -1625,7 +1773,7 @@
       <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">♥♥♥</span>
       <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">5 / 5</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">1.4</span>
+      <span class="m-ver">1.6.0</span>
     </div>
   </div>
 
@@ -1648,20 +1796,74 @@
       <p class="menu-best">最高纪录：<b id="menu-best">1</b> 关 · 最短用时 <b id="menu-best-time">--</b></p>
       <p class="menu-total">游玩总时间：<b id="menu-total-time">0 秒</b></p>
       <p class="menu-kills">击杀统计：近战 <b class="k-melee" id="menu-kill-melee">0</b> · 远程 <b class="k-ranged" id="menu-kill-ranged">0</b> · BOSS <b class="k-boss" id="menu-kill-boss">0</b></p>
+      <p class="menu-coins">金币：<b id="menu-coins">0</b></p>
       <div class="menu-actions">
         <button class="menu-btn primary" id="start-btn" type="button">开始游戏</button>
         <button class="menu-btn hidden" id="continue-btn" type="button">继续游戏</button>
         <button class="menu-btn" id="upgrade-menu-btn" type="button">配件安装</button>
         <button class="menu-btn" id="skin-menu-btn" type="button">皮肤</button>
-        <button class="menu-btn" id="tutorial-btn" type="button">新手教程</button>
-        <button class="menu-btn desktop-only" id="pcbind-menu-btn" type="button">按键设置</button>
-        <button class="menu-btn mobile-only" id="layout-menu-btn" type="button">键位设置</button>
-        <button class="menu-btn" id="help-btn" type="button">游戏说明</button>
-        <button class="menu-btn" id="share-menu-btn" type="button">分享游戏</button>
+        <button class="menu-btn" id="shop-menu-btn" type="button">商店</button>
+        <button class="menu-btn" id="settings-menu-btn" type="button">设置</button>
       </div>
     </div>
     <!-- 奖杯从天而降的图层 -->
     <div class="trophy-layer" id="trophy-layer"></div>
+  </div>
+
+  <!-- 设置（声音 / 按键 / 教程 / 说明 / 分享） -->
+  <div class="settings-screen hidden" id="settings-screen">
+    <div class="settings-card">
+      <div class="settings-head">
+        <h2>设置</h2>
+        <button class="menu-btn small" id="settings-back" type="button">返回</button>
+      </div>
+      <p class="settings-desc">声音、按键、教程、游戏说明与分享</p>
+      <div class="settings-grid">
+        <button class="settings-item" id="sound-menu-btn" type="button">
+          <span class="settings-name">声音设置</span>
+          <span class="settings-sub" id="settings-sound-state">音效开启 · 中等</span>
+        </button>
+        <button class="settings-item" id="keybind-menu-btn" type="button">
+          <span class="settings-name">按键设置</span>
+          <span class="settings-sub">键盘 / 鼠标或触控位置</span>
+        </button>
+        <button class="settings-item" id="tutorial-btn" type="button">
+          <span class="settings-name">新手教程</span>
+          <span class="settings-sub">分步了解玩法</span>
+        </button>
+        <button class="settings-item" id="help-btn" type="button">
+          <span class="settings-name">游戏说明</span>
+          <span class="settings-sub">规则、操作与图例</span>
+        </button>
+        <button class="settings-item" id="share-menu-btn" type="button">
+          <span class="settings-name">分享游戏</span>
+          <span class="settings-sub">把游戏分享给好友</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 声音设置 -->
+  <div class="sound-screen hidden" id="sound-screen">
+    <div class="sound-card">
+      <div class="sound-head">
+        <h2>声音设置</h2>
+        <button class="menu-btn small" id="sound-back" type="button">返回</button>
+      </div>
+      <div class="sound-row">
+        <span class="sound-label">游戏音效</span>
+        <button class="menu-btn small" id="sound-toggle" type="button">已开启</button>
+      </div>
+      <div class="sound-row">
+        <span class="sound-label">音量</span>
+        <div class="sound-levels">
+          <button class="menu-btn small" id="sound-vol-0" type="button">小</button>
+          <button class="menu-btn small" id="sound-vol-1" type="button">中</button>
+          <button class="menu-btn small" id="sound-vol-2" type="button">大</button>
+        </div>
+      </div>
+      <p class="sound-note">关闭后游戏内所有音效静音；音量档位会立即生效。</p>
+    </div>
   </div>
 
   <!-- 配件安装（独立界面） -->
@@ -1708,6 +1910,61 @@
     </div>
   </div>
 
+  <!-- 商店（配件与特殊皮肤） -->
+  <div class="shop-screen hidden" id="shop-screen">
+    <div class="shop-card">
+      <div class="shop-head">
+        <h2>商店</h2>
+        <span class="shop-coins">金币 ×<b id="shop-coins">0</b></span>
+        <button class="menu-btn small" id="shop-back" type="button">返回</button>
+      </div>
+      <p class="shop-desc">
+        配件每 5 小时刷新一次，每种限购 1 件；<span id="shop-countdown">距刷新 --</span>
+      </p>
+      <div class="shop-grid">
+        <button class="shop-item" id="shop-part-range" type="button">
+          <span class="shop-name">射程配件</span>
+          <span class="shop-owned">持有 ×<b id="shop-part-range-owned">0</b></span>
+          <span class="shop-price">30 金币</span>
+          <span class="shop-state" id="shop-part-range-state">点击购买</span>
+        </button>
+        <button class="shop-item" id="shop-part-mag" type="button">
+          <span class="shop-name">弹夹配件</span>
+          <span class="shop-owned">持有 ×<b id="shop-part-mag-owned">0</b></span>
+          <span class="shop-price">30 金币</span>
+          <span class="shop-state" id="shop-part-mag-state">点击购买</span>
+        </button>
+        <button class="shop-item" id="shop-part-speed" type="button">
+          <span class="shop-name">移速配件</span>
+          <span class="shop-owned">持有 ×<b id="shop-part-speed-owned">0</b></span>
+          <span class="shop-price">30 金币</span>
+          <span class="shop-state" id="shop-part-speed-state">点击购买</span>
+        </button>
+        <button class="shop-item" id="shop-part-hp" type="button">
+          <span class="shop-name">血量配件</span>
+          <span class="shop-owned">持有 ×<b id="shop-part-hp-owned">0</b></span>
+          <span class="shop-price">30 金币</span>
+          <span class="shop-state" id="shop-part-hp-state">点击购买</span>
+        </button>
+      </div>
+      <h3 class="shop-subtitle">特殊皮肤</h3>
+      <div class="shop-skins">
+        <button class="shop-skin" id="shop-skin-mosquito" type="button">
+          <span class="shop-skin-name">蚊子</span>
+          <span class="shop-skin-desc">细长炮管</span>
+          <span class="shop-skin-price">500 金币</span>
+          <span class="shop-skin-state" id="shop-skin-mosquito-state">点击购买</span>
+        </button>
+        <button class="shop-skin" id="shop-skin-ap" type="button">
+          <span class="shop-skin-name">穿甲弹</span>
+          <span class="shop-skin-desc">子弹头炮管</span>
+          <span class="shop-skin-price">500 金币</span>
+          <span class="shop-skin-state" id="shop-skin-ap-state">点击购买</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- 皮肤（换色功能独立界面） -->
   <div class="skin-screen hidden" id="skin-screen">
     <div class="skin-card">
@@ -1717,6 +1974,7 @@
         <button class="menu-btn small" id="skin-back" type="button">返回</button>
       </div>
       <p class="skin-desc">击败 BOSS 有概率解锁新颜色；获得的颜色会保留，不会自动更换坦克外观。</p>
+      <p class="skin-special" id="skin-special">特殊皮肤：蚊子未拥有 / 穿甲弹未拥有（商店 500 金币）</p>
       <div class="skin-preview">
         <button class="skin-swatch" id="skin-swatch" type="button" aria-label="切换皮肤颜色"></button>
         <div class="skin-meta">
@@ -1828,6 +2086,9 @@
             <li>推箱可推入坑中填路；推箱道具在面前一格生成推箱，面前是坑时直接填坑。</li>
             <li>子弹会被墙和箱子挡住；子弹射程 7 格。</li>
             <li>击败 BOSS 有 25% 概率掉落一种随机颜色的坦克皮肤（共 64 色），获得的颜色会保留，可在主界面「皮肤」中切换。</li>
+            <li>每通过一关获得 1 金币，每击杀一个怪（近战 / 远程 / BOSS）获得 1 金币，金币可在主界面「商店」中消费。</li>
+            <li>商店可用 30 金币购买 1 个配件（射程 / 弹夹 / 移速 / 血量），每 5 小时刷新一次，每种每个周期限购 1 件。</li>
+            <li>商店还可用 500 金币购买特殊皮肤「蚊子」（细长炮管）和「穿甲弹」（子弹头炮管），购买后永久拥有，可在「皮肤」中切换。</li>
             <li>BOSS 关若种子号为顺子（如 123、321），击杀 BOSS 必定掉落一个随机配件；配件可在主界面「配件安装」中升级射程 / 弹夹 / 移速 / 血量。</li>
             <li>改装每项最高 3 级：射程每级 +0.5 格、弹夹每级 +1 发、移速每级 +6%、血量每级 +1 点（生命最高 6 点）。</li>
             <li>改装按使用消耗耐久（射程开火 / 弹夹换弹 / 移速移动 / 血量受伤），耐久耗尽掉 1 级并回满，配件不退还。</li>
@@ -1898,6 +2159,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=1.4" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=1.6.0" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>
