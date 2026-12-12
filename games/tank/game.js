@@ -10,7 +10,7 @@ const BULLET_SPEED = 620
 const FIRE_INTERVAL = 0.16
 const BASE_MAG = 5
 const BASE_MAX_HP = 3
-const BASE_RANGE_TILES = 7
+const BASE_RANGE_TILES = 6
 const BASE_SPEED = 140
 const RELOAD_TIME = 1.5
 const TRANSITION_TIME = 2
@@ -21,6 +21,7 @@ const BOSS_HP = 10
 const MELEE_SPEED = 92
 const RANGED_SPEED = 64
 const RANGED_RANGE = TILE * 4
+const ENEMY_AGGRO_RANGE = TILE * 6
 const BOSS_ALERT_RANGE = TILE * 6
 const BLINK_DISTANCE = TILE * 3
 const ITEM_NAMES = {
@@ -604,6 +605,133 @@ function saveProgress() {
   }
 }
 
+// ---------- 成就系统 ----------
+
+const ACH_KEY = 'tank_achievements_v1'
+const BOXES_KEY = 'tank_boxes_broken'
+const ACHIEVEMENTS = [
+  { id: 'level50', name: '小试牛刀', desc: '突破 50 关' },
+  { id: 'level100', name: '坚持不懈', desc: '突破 100 关' },
+  { id: 'level200', name: '风雨无阻', desc: '突破 200 关' },
+  { id: 'trophy1', name: 'winner', desc: '获得 1 个奖杯' },
+  { id: 'trophy5', name: 'WINNER！', desc: '获得 5 个奖杯' },
+  { id: 'heavy', name: '重坦', desc: '被近战兵击中后仍然存活' },
+  { id: 'noFire', name: '当量巨大', desc: '一关之内不使用开火键击败 4 个敌人' },
+  { id: 'pitDeath', name: '“脱离卡死”', desc: '死于坑中' },
+  { id: 'crates1000', name: '别挡路', desc: '累计破坏 1000 个箱子' },
+  { id: 'clearMap', name: '清图', desc: '一关之内通关时场上没有坑、箱子、推箱、敌人、道具与门' },
+  { id: 'escape', name: '跑路了', desc: '通关时终点房间内仍有 2 个及以上敌人' },
+  { id: 'fullUpgrade', name: '全装！', desc: '开始游戏时所有配件均为满级' },
+  { id: 'allColors', name: '五颜六色', desc: '集齐所有颜色' },
+]
+
+let achievements = new Set()
+let boxesBroken = 0
+let fireUsedThisRun = false
+let noFireKillsThisRun = 0
+
+try {
+  const list = JSON.parse(localStorage.getItem(ACH_KEY) || 'null')
+  if (Array.isArray(list)) {
+    for (const id of list) {
+      if (ACHIEVEMENTS.some((a) => a.id === id)) achievements.add(id)
+    }
+  }
+} catch {
+  /* 忽略 */
+}
+try {
+  const n = Number(localStorage.getItem(BOXES_KEY))
+  if (Number.isFinite(n) && n > 0) boxesBroken = Math.floor(n)
+} catch {
+  /* 忽略 */
+}
+
+function saveAchievements() {
+  try {
+    localStorage.setItem(ACH_KEY, JSON.stringify([...achievements]))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function saveBoxesBroken() {
+  try {
+    localStorage.setItem(BOXES_KEY, String(boxesBroken))
+  } catch {
+    /* 忽略 */
+  }
+}
+
+// 解锁成就：首次达成时保存并弹出播报
+function unlockAchievement(id, silent = false) {
+  const def = ACHIEVEMENTS.find((a) => a.id === id)
+  if (!def || achievements.has(id)) return false
+  achievements.add(id)
+  saveAchievements()
+  if (!silent) showToast(`达成成就「${def.name}」`)
+  if (typeof updateAchScreen === 'function') updateAchScreen()
+  sfx('trophy')
+  return true
+}
+
+function achievementList() {
+  return ACHIEVEMENTS.map((a) => ({ ...a, unlocked: achievements.has(a.id) }))
+}
+
+// 累计破坏箱子（子弹打碎 / 炸弹 / 重炮）
+function addBrokenBox(n = 1) {
+  boxesBroken += n
+  saveBoxesBroken()
+  if (boxesBroken >= 1000) unlockAchievement('crates1000')
+}
+
+// 过关时检查关卡进度类成就
+function checkLevelAchievements() {
+  if (level > 50) unlockAchievement('level50')
+  if (level > 100) unlockAchievement('level100')
+  if (level > 200) unlockAchievement('level200')
+}
+
+// 通关时：场上没有坑 / 箱子 / 推箱 / 敌人 / 道具 / 门
+function checkClearMapAchievement() {
+  if (enemies.length) return
+  for (let i = 0; i < map.tiles.length; i++) {
+    const t = map.tiles[i]
+    if (t === T.PIT || t === T.BOX || t === T.CRATE || t === T.DOOR) return
+    if (t >= T.MEDKIT) return
+  }
+  unlockAchievement('clearMap')
+}
+
+// 通关时：终点所在房间内仍有 2 个及以上敌人
+function checkEscapeAchievement() {
+  const rooms = map.rooms || []
+  const gx = map.goal % map.w
+  const gy = (map.goal / map.w) | 0
+  const room = rooms.find((r) => gx >= r.x && gx < r.x + r.w && gy >= r.y && gy < r.y + r.h)
+  let count = enemies.length
+  if (room) {
+    count = enemies.filter((e) => {
+      const ex = Math.floor(e.x / TILE)
+      const ey = Math.floor(e.y / TILE)
+      return ex >= room.x && ex < room.x + room.w && ey >= room.y && ey < room.y + room.h
+    }).length
+  }
+  if (count >= 2) unlockAchievement('escape')
+}
+
+// 已有进度的一次性补算（静默，不打扰老玩家）
+function checkPassiveAchievements() {
+  if (bestLevel > 50) unlockAchievement('level50', true)
+  if (bestLevel > 100) unlockAchievement('level100', true)
+  if (bestLevel > 200) unlockAchievement('level200', true)
+  if (trophies >= 1) unlockAchievement('trophy1', true)
+  if (trophies >= 5) unlockAchievement('trophy5', true)
+  if (boxesBroken >= 1000) unlockAchievement('crates1000', true)
+  if (unlockedSkins.size >= SKIN_TOTAL) unlockAchievement('allColors', true)
+}
+
 // 消耗某条改装的耐久；耗尽则掉 1 级并回满该级耐久（配件不退还）
 function spendDurability(k, amount = 1) {
   if (!PART_TRACKS.includes(k) || upgrades[k] <= 0) return
@@ -676,6 +804,12 @@ loadProgress()
 // ---------- 单局进度存档：未死亡退出时保留 ----------
 const RUN_SAVE_KEY = 'tank_run_save_v1'
 const RUN_SAVE_VERSION = 2
+// 新手教程：只对「新玩家的第一轮游戏」生效，按关卡逐步解锁敌人 / 机关 / 道具
+const TUTORIAL_KEY = 'tank_tutorial_seen_v1'
+// 累计游戏时长不足 20 分钟的玩家按新玩家处理，强制重新走一遍第一轮教程
+const TUTORIAL_RESET_KEY = 'tank_tutorial_reset_v1'
+const NEWBIE_PLAY_SECONDS = 20 * 60
+let tutorialRun = false
 
 function readRunSave() {
   try {
@@ -698,6 +832,11 @@ function saveRunProgress() {
         v: RUN_SAVE_VERSION,
         level,
         seed,
+        // 本轮是否为新手教程（仅新玩家的第一轮）
+        tutorial: tutorialRun,
+        // 不按开火键击杀的连续计数
+        fireUsed: fireUsedThisRun,
+        noFireKills: noFireKillsThisRun,
         hp,
         ammo,
         inventory: inventory.map((v) => (Number.isInteger(v) ? v : null)),
@@ -739,6 +878,25 @@ function clearRunProgress() {
 
 let map = null
 let player = null
+// 移动手感：加速 / 减速 / 车体视觉转向平滑（不影响实际移动方向）
+const MOVE_ACCEL_RATE = 8
+const MOVE_DECEL_RATE = 12
+const BODY_TURN_RATE = 18
+let moveVel = 0
+let bodyAngle = 0
+
+// 摇杆死区 + 平滑响应曲线：中心附近更细腻，推满时不损失速度
+function stickCurve(mag) {
+  const dz = 0.08
+  if (mag <= dz) return 0
+  const t = Math.min(1, (mag - dz) / (1 - dz))
+  return t * t * (3 - 2 * t)
+}
+
+function approach(cur, target, delta) {
+  return cur < target ? Math.min(target, cur + delta) : Math.max(target, cur - delta)
+}
+
 let seed = 0
 let level = 1
 let runRecord = 1
@@ -746,6 +904,23 @@ let bestLevel = loadBest()
 let bestTime = loadBestTime()
 let totalPlayTime = loadPlayTime()
 let playSaveAcc = 0
+
+// 一次性迁移：累计游戏时长不足 20 分钟的老玩家，重置教程进度与未完成存档，重新走第一轮教程
+function migrateTutorialReset() {
+  try {
+    if (localStorage.getItem(TUTORIAL_RESET_KEY)) return
+    localStorage.setItem(TUTORIAL_RESET_KEY, '1')
+    if (totalPlayTime < NEWBIE_PLAY_SECONDS) {
+      localStorage.removeItem(TUTORIAL_KEY)
+      localStorage.removeItem(RUN_SAVE_KEY)
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+migrateTutorialReset()
+// 老进度补算成就（静默）
+checkPassiveAchievements()
 let doorOpen = false
 let startPos = { x: 0, y: 0 }
 let goalPos = { x: 0, y: 0 }
@@ -825,10 +1000,12 @@ function canReach(target, openDoors) {
 }
 
 // 门必须能被开关打开、终点必须走得到，否则换种子重生成
-function generatePlayable(startSeed) {
+function generatePlayable(startSeed, opts = null) {
   let fallback = null
   for (let i = 0; i < 200; i++) {
-    const candidate = generateMap(MAP_W, MAP_H, { seed: startSeed + i })
+    const config = { seed: startSeed + i }
+    if (opts) Object.assign(config, opts)
+    const candidate = generateMap(MAP_W, MAP_H, config)
     if (!candidate) continue
     fallback = candidate
     map = candidate
@@ -853,10 +1030,42 @@ function generatePlayable(startSeed) {
   return fallback
 }
 
+// 新手教程第 1~4 关的生成参数：第 1~2 关无机关道具，第 3 关加箱子/推箱/坑，第 4 关加道具
+function tutorialMapOptions() {
+  if (!tutorialRun) return null
+  if (level <= 2) return { boxes: 0, pits: 0, crates: 0, items: 0 }
+  if (level === 3) return { items: 0 }
+  return null
+}
+
+// 首次开始游戏时判断是否为「新玩家的第一轮游戏」
+function beginTutorialRun() {
+  try {
+    if (localStorage.getItem(TUTORIAL_KEY)) return false
+    // 游戏时长不足 20 分钟：按新玩家处理，不管有没有历史进度
+    if (totalPlayTime < NEWBIE_PLAY_SECONDS) {
+      localStorage.setItem(TUTORIAL_KEY, '1')
+      return true
+    }
+    // 已有游戏进度 / 击杀 / 存档的老玩家不算新玩家
+    const played =
+      localStorage.getItem('tank_best_level') !== null ||
+      localStorage.getItem('tank_kills') !== null ||
+      localStorage.getItem(RUN_SAVE_KEY) !== null
+    localStorage.setItem(TUTORIAL_KEY, '1')
+    return !played
+  } catch {
+    return false
+  }
+}
+
 function newLevel(nextSeed = (Math.random() * 1e9) | 0) {
   seed = nextSeed
+  // 成就按「一关之内」判定：每关开始重置「不使用开火键」的计数
+  fireUsedThisRun = false
+  noFireKillsThisRun = 0
   doorOpen = false
-  generatePlayable(seed)
+  generatePlayable(seed, tutorialMapOptions())
 
   startPos = tileCenter(map.start)
   goalPos = tileCenter(map.goal)
@@ -866,6 +1075,8 @@ function newLevel(nextSeed = (Math.random() * 1e9) | 0) {
   }
 
   player = { x: startPos.x, y: startPos.y, angle: 0, turret: 0, speed: playerSpeed(), radius: 11 }
+  bodyAngle = 0
+  moveVel = 0
   touchAim.used = false
   touchAim.active = false
   armedSlot = -1
@@ -994,6 +1205,7 @@ function die() {
   dead = true
   firing = false
   armedSlot = -1
+  document.body.classList.remove('playing')
   sfx('death')
   keys.clear()
   mouseHeld.clear()
@@ -1012,12 +1224,17 @@ function restartRun() {
   runRecord = 1
   dead = false
   paused = false
+  document.body.classList.add('playing')
   totalTime = 0
   hp = maxHp()
+  // 重来仍属于同一局：保留「不使用开火键」的判定状态，并检查全装成就
+  if (PART_TRACKS.every((k) => upgrades[k] >= UPGRADE_MAX)) unlockAchievement('fullUpgrade')
   armedSlot = -1
   inventory = [null, null, null]
   if (deathScreenEl) deathScreenEl.classList.add('hidden')
   if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
+  // 重来属于新一轮，不再走新手教程
+  tutorialRun = false
   newLevel()
 }
 
@@ -1026,6 +1243,7 @@ function backToMenu() {
   // 未死亡时先保存进度，下次可从主界面继续
   saveRunProgress()
   started = false
+  document.body.classList.remove('playing')
   level = 1
   runRecord = 1
   dead = false
@@ -1046,6 +1264,8 @@ function backToMenu() {
   updateMenuStats()
   updateMenuColor()
   spawnToys()
+  // 回主界面后由「新游戏」重新判定，主界面背景按正常关卡生成
+  tutorialRun = false
   newLevel()
   sfx('ui')
 }
@@ -1076,6 +1296,8 @@ function pickupItem() {
 
 function damageEnemy(e, amount) {
   e.hp -= amount
+  // 受击立刻进入攻击状态（BOSS 用自身 alert 逻辑）
+  if (e.type !== 'boss') e.aggro = true
   sfx('hit')
   e.hitFlash = 0.15
   if (e.hp > 0) return
@@ -1116,6 +1338,11 @@ function seedHasTriple(n) {
 
 // 击杀 BOSS：随机掉落一个道具 + 有概率解锁新颜色
 function onEnemyKilled(e) {
+  // 本关内不按开火键的击杀计数（炸弹 / 激光等）
+  if (!fireUsedThisRun) {
+    noFireKillsThisRun++
+    if (noFireKillsThisRun >= 4) unlockAchievement('noFire')
+  }
   // 累计三类怪物的击杀数
   if (KILL_TYPES.includes(e.type)) {
     kills[e.type]++
@@ -1241,16 +1468,14 @@ function explodeBomb(b) {
   const area = bombCells(b.cx, b.cy, b.cross)
   const set = new Set(area)
   for (const i of set) {
-    if (map.tiles[i] === T.BOX) map.tiles[i] = T.FLOOR
+    if (map.tiles[i] === T.BOX) {
+      map.tiles[i] = T.FLOOR
+      addBrokenBox()
+    }
   }
   for (const e of [...enemies]) {
     const ei = Math.floor(e.y / TILE) * map.w + Math.floor(e.x / TILE)
     if (set.has(ei)) damageEnemy(e, 5)
-  }
-  // 3x3 炸弹在中心留下一个坑
-  if (!b.cross) {
-    const ci = b.cy * map.w + b.cx
-    if (map.tiles[ci] === T.FLOOR) map.tiles[ci] = T.PIT
   }
   explosions.push({
     x: b.x,
@@ -1305,7 +1530,7 @@ function useItem(slot) {
   if (!t) return
   if (t === T.MEDKIT) {
     if (hp >= maxHp()) return
-    hp = maxHp()
+    hp = Math.min(maxHp(), hp + 2)
     burst(player.x, player.y, '#7dffb0', 10)
     sfx('medkit')
     inventory[slot] = null
@@ -1718,18 +1943,23 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') savePlayTime()
 })
 
+// 鼠标在浏览器窗口任意位置都能瞄准（不再局限在地图画布内）
 function setMouseFromEvent(e) {
   const r = canvas.getBoundingClientRect()
   mouse.x = (e.clientX - r.left) * (canvas.width / r.width)
   mouse.y = (e.clientY - r.top) * (canvas.height / r.height)
 }
 
-canvas.addEventListener('mousemove', setMouseFromEvent)
-// 鼠标按下只更新瞄准位置，开火由自定义按键决定
-canvas.addEventListener('mousedown', (e) => {
-  setMouseFromEvent(e)
-  e.preventDefault()
-})
+addEventListener('mousemove', setMouseFromEvent, { passive: true })
+
+// 点在界面控件（按钮 / 菜单 / 弹层）上时不参与开火，避免误触
+const UI_HIT_SELECTOR =
+  'button, a, input, select, textarea, .menu-screen, .help-screen, .pause-screen, .death-screen, ' +
+  '.settings-screen, .sound-screen, .shop-screen, .skin-screen, .upgrade-screen, .tutorial-screen, ' +
+  '.layout-editor, .trophy-toy'
+function isUiHit(el) {
+  return !!(el && el.closest && el.closest(UI_HIT_SELECTOR))
+}
 
 // PC：所有功能都可以绑定鼠标按键
 function pcActionForMouse(button) {
@@ -1744,7 +1974,7 @@ addEventListener(
     if (isLayoutEditing()) return
     if (tutorialScreenEl && !tutorialScreenEl.classList.contains('hidden')) return
     if (!started || dead || transition > 0) return
-    if (e.target && e.target.closest && e.target.closest('.pause-screen, .death-screen, .menu-screen, .help-screen')) return
+    if (isUiHit(e.target)) return
 
     const code = 'Mouse' + e.button
     const action = pcActionForMouse(e.button)
@@ -1755,11 +1985,9 @@ addEventListener(
       return
     }
     if (paused || !action) return
-    // 开火只在游戏画布上响应，避免点击 HUD 时误开火
-    if (action === 'fire' && e.target !== canvas) return
 
     mouseHeld.add(code)
-    if (e.target === canvas) setMouseFromEvent(e)
+    setMouseFromEvent(e)
 
     if (action === 'fire') firing = true
     else if (action === 'reload') startReload()
@@ -2048,9 +2276,11 @@ const layoutMenuBtn = document.getElementById('layout-menu-btn')
 // 自动开火：按住右摇杆瞄准时，虚线碰到敌人就自动射击
 const AUTO_FIRE_KEY = 'tank_auto_fire'
 const autoFireBtn = document.getElementById('autofire-btn')
-let autoFire = false
+// 默认开启自动开火；玩家在暂停菜单手动关闭后会记住选择
+let autoFire = true
 try {
-  autoFire = localStorage.getItem(AUTO_FIRE_KEY) === '1'
+  const raw = localStorage.getItem(AUTO_FIRE_KEY)
+  if (raw !== null && raw !== '') autoFire = raw === '1'
 } catch {
   /* 忽略 */
 }
@@ -2466,6 +2696,8 @@ function shoot() {
 
 // 发射一发（含弹夹与自动换弹处理），返回是否成功射出
 function tryShootOnce() {
+  // 只要按过开火键，本轮就不再计入「不按开火键击杀」
+  fireUsedThisRun = true
   const canShoot = infiniteAmmoTimer > 0 || (!reloading && ammo > 0)
   if (!canShoot) {
     if (!reloading && ammo === 0) {
@@ -2588,6 +2820,7 @@ function updateBullets(dt) {
       // 重炮：直接摧毁门、推箱、墙和可打碎的箱子
       if (b.heavy) {
         if (hit.i !== undefined) {
+          if (map.tiles[hit.i] === T.BOX) addBrokenBox()
           map.tiles[hit.i] = T.FLOOR
           burst(b.x, b.y, '#ffcf8a', 12)
           sfx('heavyHit')
@@ -2598,6 +2831,7 @@ function updateBullets(dt) {
 
       if (hit.type === 'box') {
         map.tiles[hit.i] = T.FLOOR
+        addBrokenBox()
         burst(b.x, b.y, '#c08a4a', 10)
         sfx('impactBox')
       } else if (hit.type === 'wall' || hit.type === 'door' || hit.type === 'crate') {
@@ -2656,12 +2890,12 @@ function makeEnemy(type, i, roomData) {
   if (type === 'ranged') {
     return {
       ...base, type, radius: 12, hp: ENEMY_HP, maxHp: ENEMY_HP, speed: RANGED_SPEED,
-      hitFlash: 0, fireCd: 0.8 + Math.random(),
+      hitFlash: 0, fireCd: 0.8 + Math.random(), aggro: false,
     }
   }
   return {
     ...base, type: 'melee', radius: 12, hp: ENEMY_HP, maxHp: ENEMY_HP, speed: MELEE_SPEED,
-    hitFlash: 0,
+    hitFlash: 0, aggro: false,
   }
 }
 
@@ -2679,6 +2913,9 @@ function collectRoomTiles(room) {
 function spawnEnemies() {
   enemies = []
   enemyBullets = []
+
+  // 新手教程第 1 关：不刷怪，只留出生点和交互门
+  if (tutorialRun && level === 1) return
 
   const isBossLevel = level % 5 === 0
   const sx = map.start % map.w
@@ -2753,13 +2990,92 @@ function spawnEnemies() {
   }
 }
 
-// 玩家是否在敌人出生的房间里
-function playerInEnemyRoom(e) {
-  if (!e.room) return true
-  const x = Math.floor(player.x / TILE)
-  const y = Math.floor(player.y / TILE)
-  return x >= e.room.x && x < e.room.x + e.room.w &&
-    y >= e.room.y && y < e.room.y + e.room.h
+// 进入攻击状态：玩家进入初始索敌范围（6 格）或被受击时锁定，之后不再解除
+function updateEnemyAggro(e) {
+  if (e.type === 'boss' || e.aggro) return
+  if (Math.hypot(player.x - e.x, player.y - e.y) <= ENEMY_AGGRO_RANGE) e.aggro = true
+}
+
+// 敌人寻路可通行的格子（与 enemyHitsSolid 保持一致）
+function enemyTileBlocked(i) {
+  const tile = map.tiles[i]
+  return tile === T.WALL || tile === T.BOX || tile === T.CRATE || tile === T.PIT ||
+    (tile === T.DOOR && !doorOpen)
+}
+
+// 没有视线时用 BFS 找路：返回从敌人所在格到玩家所在格的下一段路径（格序号）
+function findEnemyPath(e) {
+  const w = map.w
+  const h = map.h
+  const sx = Math.floor(e.x / TILE)
+  const sy = Math.floor(e.y / TILE)
+  const tx = Math.floor(player.x / TILE)
+  const ty = Math.floor(player.y / TILE)
+  if (sx < 0 || sy < 0 || sx >= w || sy >= h) return null
+  if (tx < 0 || ty < 0 || tx >= w || ty >= h) return null
+  const start = sy * w + sx
+  const goal = ty * w + tx
+  if (start === goal) return []
+
+  const total = w * h
+  const prev = new Int32Array(total).fill(-1)
+  const seen = new Uint8Array(total)
+  const queue = new Int32Array(total)
+  let head = 0
+  let tail = 0
+  queue[tail++] = start
+  seen[start] = 1
+
+  let found = false
+  while (head < tail) {
+    const cur = queue[head++]
+    if (cur === goal) {
+      found = true
+      break
+    }
+    const cx = cur % w
+    const cy = (cur / w) | 0
+    const nexts = [cur - w, cur + w, cur - 1, cur + 1]
+    for (let k = 0; k < 4; k++) {
+      const ni = nexts[k]
+      if (ni < 0 || ni >= total) continue
+      // 左右移动时避免跨行
+      if ((k === 2 && cx === 0) || (k === 3 && cx === w - 1)) continue
+      if (seen[ni]) continue
+      if (ni !== goal && enemyTileBlocked(ni)) continue
+      seen[ni] = 1
+      prev[ni] = cur
+      queue[tail++] = ni
+    }
+  }
+  if (!found) return null
+
+  const path = []
+  for (let cur = goal; cur !== start && cur >= 0; cur = prev[cur]) path.push(cur)
+  path.reverse()
+  return path
+}
+
+// 追击：有视线直接扑向玩家，否则沿 BFS 路径穿过走廊（受击仇恨不会丢）
+function chaseStep(e, dt, speed) {
+  if (hasLineOfSight(e.x, e.y, player.x, player.y)) {
+    e.path = null
+    moveEnemyToward(e, player.x, player.y, speed, dt)
+    return
+  }
+  e.pathCd = (e.pathCd || 0) - dt
+  if (e.pathCd <= 0 || !e.path) {
+    e.pathCd = 0.4
+    e.path = findEnemyPath(e)
+  }
+  const next = e.path && e.path.length ? e.path[0] : -1
+  if (next < 0) {
+    moveEnemyToward(e, player.x, player.y, speed, dt)
+    return
+  }
+  const c = tileCenterOf(next)
+  moveEnemyToward(e, c.x, c.y, speed, dt)
+  if (Math.hypot(c.x - e.x, c.y - e.y) < TILE * 0.25) e.path.shift()
 }
 
 // 敌人不会走进墙、箱子、推箱、坑和关着的门
@@ -2790,8 +3106,8 @@ function moveEnemyAxis(e, dx, dy) {
   const r = e.radius
   let nx = e.x + dx
   let ny = e.y + dy
-  // 活动范围限制在出生房间内
-  if (e.room) {
+  // 未进入攻击状态时限制在出生房间内；仇恨锁定后可以追出房间
+  if (e.room && !e.aggro) {
     nx = Math.max(e.room.x * TILE + r, Math.min((e.room.x + e.room.w) * TILE - r, nx))
     ny = Math.max(e.room.y * TILE + r, Math.min((e.room.y + e.room.h) * TILE - r, ny))
   }
@@ -2829,23 +3145,26 @@ function wanderStep(e, dt) {
 }
 
 function updateMelee(e, dt) {
-  if (playerInEnemyRoom(e)) {
-    moveEnemyToward(e, player.x, player.y, e.speed, dt)
+  updateEnemyAggro(e)
+  if (e.aggro) {
+    chaseStep(e, dt, e.speed)
   } else {
     wanderStep(e, dt)
   }
 }
 
 function updateRanged(e, dt) {
+  updateEnemyAggro(e)
   const dist = Math.hypot(player.x - e.x, player.y - e.y)
   const los = hasLineOfSight(e.x, e.y, player.x, player.y)
   e.fireCd -= dt
 
-  if (playerInEnemyRoom(e)) {
-    if (dist > RANGED_RANGE || !los) moveEnemyToward(e, player.x, player.y, e.speed, dt)
-  } else {
+  if (!e.aggro) {
     wanderStep(e, dt)
+    return
   }
+
+  if (dist > RANGED_RANGE || !los) chaseStep(e, dt, e.speed)
 
   if (dist <= RANGED_RANGE && los && e.fireCd <= 0) {
     e.fireCd = 1.6
@@ -3053,14 +3372,16 @@ function updateEnemies(dt) {
     }
   }
 
-  // 近战怪与玩家重叠超过一半：直接死亡
+  // 近战怪与玩家重叠超过一半：造成 5 点伤害（不再秒杀）
   for (const e of enemies) {
     if (e.type !== 'melee') continue
     const d = Math.hypot(e.x - player.x, e.y - player.y)
     const overlap = (player.radius + e.radius - d) / (2 * Math.min(player.radius, e.radius))
     if (overlap > 0.5) {
-      die()
-      return
+      const hpBefore = hp
+      damagePlayer(5)
+      if (diedThisFrame) return
+      if (hp < hpBefore) unlockAchievement('heavy')
     }
   }
 }
@@ -3092,6 +3413,7 @@ function update(dt) {
       transitionAdvanced = true
       level++
       addCoins(1)
+      checkLevelAchievements()
       runRecord = Math.max(runRecord, level)
       if (level > bestLevel) {
         bestLevel = level
@@ -3168,19 +3490,25 @@ function update(dt) {
   // 炮筒方向：右摇杆独立控制；还没用过时跟随车体
   player.turret = touchAim.used ? touchAim.angle : player.angle
 
+  // 车体视觉角度平滑转向，实际移动方向仍然即时响应
+  let bodyDiff = player.angle - bodyAngle
+  bodyDiff = Math.atan2(Math.sin(bodyDiff), Math.cos(bodyDiff))
+  bodyAngle += bodyDiff * Math.min(1, BODY_TURN_RATE * dt)
+
   const forwardDown = keys.has(pcBindings.forward) || mouseHeld.has(pcBindings.forward)
   const backwardDown = keys.has(pcBindings.backward) || mouseHeld.has(pcBindings.backward)
   const dir = (forwardDown ? 1 : 0) - (backwardDown ? 1 : 0)
   const prevX = player.x
   const prevY = player.y
-  if (useStick && stickMag > 0.1) {
-    const speed = player.speed * (slowTimer > 0 ? 0.2 : 1) * Math.min(1, stickMag)
-    const step = speed * dt
-    moveAxis(Math.cos(player.angle) * step, 0)
-    moveAxis(0, Math.sin(player.angle) * step)
-  } else if (dir) {
-    const speed = player.speed * (slowTimer > 0 ? 0.2 : 1)
-    const step = speed * dir * dt
+  const speedMul = slowTimer > 0 ? 0.2 : 1
+  let targetVel = 0
+  if (useStick) targetVel = player.speed * speedMul * stickCurve(stickMag)
+  else if (dir) targetVel = player.speed * speedMul * dir
+  const accel =
+    (Math.abs(targetVel) > Math.abs(moveVel) ? MOVE_ACCEL_RATE : MOVE_DECEL_RATE) * player.speed * dt
+  moveVel = approach(moveVel, targetVel, accel)
+  if (Math.abs(moveVel) > 0.5) {
+    const step = moveVel * dt
     // 分轴移动，贴墙时可以沿墙滑动；撞到推箱会尝试推动
     moveAxis(Math.cos(player.angle) * step, 0)
     moveAxis(0, Math.sin(player.angle) * step)
@@ -3200,6 +3528,7 @@ function update(dt) {
 
   // 车体中心掉进坑里：死亡，进度清零
   if (inPit()) {
+    unlockAchievement('pitDeath')
     die()
     return
   }
@@ -3254,6 +3583,8 @@ function update(dt) {
 
   // 走进终点：2 秒黑屏过场，然后自动进入下一关
   if (Math.hypot(player.x - goalPos.x, player.y - goalPos.y) < TILE * 0.45) {
+    checkClearMapAchievement()
+    checkEscapeAchievement()
     startTransition()
   }
 }
@@ -3380,10 +3711,10 @@ function drawTank() {
   const p = player
   const pal = tankPalette()
 
-  // 车体（跟随移动方向）
+  // 车体（跟随移动方向，使用平滑后的视觉角度）
   ctx.save()
   ctx.translate(p.x, p.y)
-  ctx.rotate(p.angle)
+  ctx.rotate(bodyAngle)
 
   // 履带
   ctx.fillStyle = '#2b3138'
@@ -3840,10 +4171,13 @@ function startGame() {
   initAudio()
   sfx('ui')
   started = true
+  document.body.classList.add('playing')
   level = 1
   runRecord = 1
   totalTime = 0
   hp = maxHp()
+  // 全装：开局所有配件满级
+  if (PART_TRACKS.every((k) => upgrades[k] >= UPGRADE_MAX)) unlockAchievement('fullUpgrade')
   inventory = [null, null, null]
   armedSlot = -1
   paused = false
@@ -3856,6 +4190,9 @@ function startGame() {
   if (shopScreenEl) shopScreenEl.classList.add('hidden')
   if (settingsScreenEl) settingsScreenEl.classList.add('hidden')
   if (soundScreenEl) soundScreenEl.classList.add('hidden')
+  // 新玩家的第一轮游戏走新手教程关卡；老玩家 / 后续轮次直接正常开局
+  tutorialRun = beginTutorialRun()
+  newLevel()
 }
 
 // 完整恢复关卡状态：地图格子、敌人/BOSS、玩家位置与关卡计时
@@ -3870,6 +4207,9 @@ function restoreLevelState(save) {
     rooms: Array.isArray(meta.rooms) ? meta.rooms : [],
   }
   seed = save.seed
+  tutorialRun = !!save.tutorial
+  fireUsedThisRun = !!save.fireUsed
+  noFireKillsThisRun = Number.isInteger(save.noFireKills) ? save.noFireKills : 0
   doorOpen = !!save.doorOpen
   startPos = tileCenter(map.start)
   goalPos = tileCenter(map.goal)
@@ -3887,6 +4227,8 @@ function restoreLevelState(save) {
     speed: playerSpeed(),
     radius: 11,
   }
+  bodyAngle = player.angle
+  moveVel = 0
   touchAim.used = false
   touchAim.active = false
   bullets = []
@@ -3934,6 +4276,7 @@ function continueRun() {
   paused = false
   dead = false
   firing = false
+  document.body.classList.add('playing')
   level = save.level
   runRecord = Math.max(save.level, Number.isInteger(save.runRecord) ? save.runRecord : save.level)
   totalTime = Number.isFinite(save.totalTime) && save.totalTime > 0 ? save.totalTime : 0
@@ -3952,7 +4295,8 @@ function continueRun() {
     // 完整恢复：地图、敌人/BOSS、玩家位置与计时
     restoreLevelState(save)
   } else {
-    // 旧存档：只能按种子重建关卡
+    // 旧存档：只能按种子重建关卡（老存档没有教程标记）
+    tutorialRun = false
     armedSlot = -1
     newLevel(save.seed)
   }
@@ -4041,12 +4385,14 @@ function updateSoundUI() {
 function openSettingsScreen() {
   if (!settingsScreenEl) return
   updateSoundUI()
+  updateAchScreen()
   settingsScreenEl.classList.remove('hidden')
   sfx('ui')
 }
 
 function closeSettingsScreen() {
   if (soundScreenEl) soundScreenEl.classList.add('hidden')
+  if (achScreenEl) achScreenEl.classList.add('hidden')
   if (settingsScreenEl) settingsScreenEl.classList.add('hidden')
   sfx('ui')
 }
@@ -4097,6 +4443,54 @@ soundVolBtns.forEach((btn, i) => {
 if (keybindMenuBtn) keybindMenuBtn.addEventListener('click', openKeySettings)
 updateSoundUI()
 
+// ---------- 成就界面 ----------
+const achScreenEl = document.getElementById('ach-screen')
+const achMenuBtn = document.getElementById('ach-menu-btn')
+const achBackBtn = document.getElementById('ach-back')
+const achListEl = document.getElementById('ach-list')
+const achCountEl = document.getElementById('ach-count')
+const achStateEl = document.getElementById('settings-ach-state')
+
+function updateAchScreen() {
+  const list = achievementList()
+  const n = list.filter((a) => a.unlocked).length
+  // 懒查询：成就可能在初始化早期解锁，此时界面元素尚未取到引用
+  const countEl = document.getElementById('ach-count')
+  const stateEl = document.getElementById('settings-ach-state')
+  const listEl = document.getElementById('ach-list')
+  if (countEl) countEl.textContent = `已解锁 ${n} / ${list.length}`
+  if (stateEl) stateEl.textContent = `已解锁 ${n} / ${list.length}`
+  if (!listEl) return
+  listEl.innerHTML = list
+    .map(
+      (a) => `<div class="ach-item ${a.unlocked ? 'on' : 'off'}">
+  <span class="ach-badge">${a.unlocked ? '✓' : '·'}</span>
+  <div class="ach-text">
+    <div class="ach-name">${a.name}</div>
+    <div class="ach-desc">${a.desc}</div>
+  </div>
+</div>`
+    )
+    .join('')
+}
+
+function openAchScreen() {
+  if (!achScreenEl) return
+  updateAchScreen()
+  achScreenEl.classList.remove('hidden')
+  sfx('ui')
+}
+
+function closeAchScreen() {
+  if (!achScreenEl) return
+  achScreenEl.classList.add('hidden')
+  sfx('ui')
+}
+
+if (achMenuBtn) achMenuBtn.addEventListener('click', openAchScreen)
+if (achBackBtn) achBackBtn.addEventListener('click', closeAchScreen)
+updateAchScreen()
+
 // ---------- 新手教程 ----------
 const TUTORIAL_STEPS = [
   {
@@ -4114,7 +4508,7 @@ const TUTORIAL_STEPS = [
   {
     title: '射击：瞄准后开火',
     html: `
-      <p class="tutorial-text">电脑：移动鼠标瞄准，按住<b>鼠标左键</b>连续开火，子弹射程 7 格。</p>
+      <p class="tutorial-text">电脑：移动鼠标瞄准，按住<b>鼠标左键</b>连续开火，子弹射程 6 格。</p>
       <p class="tutorial-text">手机：右半屏任意位置按住并拖动即可瞄准炮筒，<b>松手发射一发</b>。</p>
       <p class="tutorial-text">弹夹 5 发，按 <kbd>R</kbd> 或点「换弹」键换弹（1.5 秒），打空后会自动换弹。</p>`,
   },
@@ -4134,7 +4528,7 @@ const TUTORIAL_STEPS = [
   {
     title: '敌人与 BOSS',
     html: `
-      <p class="tutorial-text">近战怪撞上坦克、重叠过半会直接致命；远程怪会在 4 格内射击，中 3 发死亡。</p>
+      <p class="tutorial-text">近战怪与坦克重叠过半会受 <b>5 点伤害</b>，血量不足就会阵亡；远程怪会在 4 格内射击，中 3 发死亡。</p>
       <p class="tutorial-text">每 5 关出现一次 BOSS，会发射穿墙激光并制造坑洞，<b>每次发射激光还会召唤一个随机小兵</b>；击杀后掉落随机道具，还有机会获得颜色或配件。</p>`,
   },
   {
@@ -4612,7 +5006,7 @@ function sceneMove(cx, time) {
   sceneLabel(cx, '电脑 W / S · 手机左摇杆', 150, 236, '#8fa4b8', '600 13px "Microsoft YaHei", sans-serif', 'left')
 }
 
-// 第 3 步：射击 —— 瞄准、7 格射程、弹夹与换弹
+// 第 3 步：射击 —— 瞄准、6 格射程、弹夹与换弹
 function sceneShoot(cx, time) {
   const s = 42
   const x0 = 60
@@ -4675,7 +5069,7 @@ function sceneShoot(cx, time) {
     cx.stroke()
   }
   cx.restore()
-  sceneLabel(cx, '射程 7 格', (tankX + targetX) / 2, y0 + rows * s + 22, '#8fa4b8')
+  sceneLabel(cx, '射程 6 格', (tankX + targetX) / 2, y0 + rows * s + 22, '#8fa4b8')
 
   // 弹夹与换弹
   for (let i = 0; i < 5; i++) {
@@ -4782,7 +5176,7 @@ function sceneEnemies(cx, time) {
   cx.strokeStyle = 'rgba(255,80,80,0.5)'
   cx.lineWidth = 2
   cx.stroke()
-  sceneLabel(cx, '近战 · 贴身即死', 124, 52, '#ff8a8a')
+  sceneLabel(cx, '近战 · 贴身 5 伤', 124, 52, '#ff8a8a')
 
   // 远程
   sceneFloor(cx, 260, 110, 4, 2, s)
@@ -4959,6 +5353,7 @@ function unlockRandomSkin() {
   const pick = locked[Math.floor(Math.random() * locked.length)]
   unlockedSkins.add(pick)
   saveSkins()
+  if (unlockedSkins.size >= SKIN_TOTAL) unlockAchievement('allColors')
   updateMenuColor()
   showToast(`解锁新坦克颜色！(${unlockedSkins.size}/${SKIN_TOTAL})，可在「皮肤」中切换`)
   sfx('level')
@@ -5543,6 +5938,8 @@ function grantRandomPart() {
 // 666 / 888 种子通关 BOSS：成就奖杯
 function awardTrophy() {
   trophies++
+  if (trophies >= 1) unlockAchievement('trophy1')
+  if (trophies >= 5) unlockAchievement('trophy5')
   saveProgress()
   updateUpgradeUI()
   showToast('🏆 获得成就奖杯！')
