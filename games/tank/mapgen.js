@@ -96,6 +96,33 @@ function reachable(tiles, w, h, from) {
   return seen
 }
 
+// 除墙与坑外，所有格子都必须与起点连通；箱子可打碎、推箱可推、门可开，都按可通行算
+function allTilesConnected(tiles, w, h, start) {
+  const passable = (i) => tiles[i] !== T.WALL && tiles[i] !== T.PIT
+  const seen = new Uint8Array(tiles.length)
+  const q = [start]
+  seen[start] = 1
+  let reached = 1
+  let total = 0
+  for (let i = 0; i < tiles.length; i++) if (passable(i)) total++
+  while (q.length) {
+    const i = q.pop()
+    const x = i % w
+    const y = (i - x) / w
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx
+      const ny = y + dy
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+      const ni = ny * w + nx
+      if (seen[ni] || !passable(ni)) continue
+      seen[ni] = 1
+      reached++
+      q.push(ni)
+    }
+  }
+  return reached === total
+}
+
 export function generateMap(w = 31, h = 21, opts = {}) {
   const {
     rooms: roomCount = 7,
@@ -258,9 +285,12 @@ export function generateMap(w = 31, h = 21, opts = {}) {
       if (!pushable) tiles[i] = T.FLOOR
     }
 
+    // 出现进不去的孤立区域就重试，避免只保证起点到终点连通
+    if (!allTilesConnected(tiles, w, h, start)) continue
+
     return { w, h, tiles, start, goal, rooms: rs }
   }
-  return null
+  throw new Error(`地图生成失败：${w}x${h} ${JSON.stringify(opts)}`)
 }
 
 /** BFS 最短路，返回格子下标数组 */

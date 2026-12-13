@@ -616,7 +616,7 @@ const ACHIEVEMENTS = [
   { id: 'trophy1', name: 'winner', desc: '获得 1 个奖杯' },
   { id: 'trophy5', name: 'WINNER！', desc: '获得 5 个奖杯' },
   { id: 'heavy', name: '重坦', desc: '被近战兵击中后仍然存活' },
-  { id: 'noFire', name: '当量巨大', desc: '一关之内不使用开火键击败 4 个敌人' },
+  { id: 'noFire', name: '当量巨大', desc: '一次炸弹爆炸击败 4 个敌人' },
   { id: 'pitDeath', name: '“脱离卡死”', desc: '死于坑中' },
   { id: 'crates1000', name: '别挡路', desc: '累计破坏 1000 个箱子' },
   { id: 'clearMap', name: '清图', desc: '一关之内通关时场上没有坑、箱子、推箱、敌人、道具与门' },
@@ -627,8 +627,6 @@ const ACHIEVEMENTS = [
 
 let achievements = new Set()
 let boxesBroken = 0
-let fireUsedThisRun = false
-let noFireKillsThisRun = 0
 
 try {
   const list = JSON.parse(localStorage.getItem(ACH_KEY) || 'null')
@@ -834,9 +832,6 @@ function saveRunProgress() {
         seed,
         // 本轮是否为新手教程（仅新玩家的第一轮）
         tutorial: tutorialRun,
-        // 不按开火键击杀的连续计数
-        fireUsed: fireUsedThisRun,
-        noFireKills: noFireKillsThisRun,
         hp,
         ammo,
         inventory: inventory.map((v) => (Number.isInteger(v) ? v : null)),
@@ -1005,8 +1000,12 @@ function generatePlayable(startSeed, opts = null) {
   for (let i = 0; i < 200; i++) {
     const config = { seed: startSeed + i }
     if (opts) Object.assign(config, opts)
-    const candidate = generateMap(MAP_W, MAP_H, config)
-    if (!candidate) continue
+    let candidate
+    try {
+      candidate = generateMap(MAP_W, MAP_H, config)
+    } catch {
+      continue
+    }
     fallback = candidate
     map = candidate
 
@@ -1061,9 +1060,6 @@ function beginTutorialRun() {
 
 function newLevel(nextSeed = (Math.random() * 1e9) | 0) {
   seed = nextSeed
-  // 成就按「一关之内」判定：每关开始重置「不使用开火键」的计数
-  fireUsedThisRun = false
-  noFireKillsThisRun = 0
   doorOpen = false
   generatePlayable(seed, tutorialMapOptions())
 
@@ -1338,11 +1334,6 @@ function seedHasTriple(n) {
 
 // 击杀 BOSS：随机掉落一个道具 + 有概率解锁新颜色
 function onEnemyKilled(e) {
-  // 本关内不按开火键的击杀计数（炸弹 / 激光等）
-  if (!fireUsedThisRun) {
-    noFireKillsThisRun++
-    if (noFireKillsThisRun >= 4) unlockAchievement('noFire')
-  }
   // 累计三类怪物的击杀数
   if (KILL_TYPES.includes(e.type)) {
     kills[e.type]++
@@ -1473,10 +1464,15 @@ function explodeBomb(b) {
       addBrokenBox()
     }
   }
+  // 一次爆炸击败 4 个敌人解锁「当量巨大」
+  let bombKills = 0
   for (const e of [...enemies]) {
     const ei = Math.floor(e.y / TILE) * map.w + Math.floor(e.x / TILE)
-    if (set.has(ei)) damageEnemy(e, 5)
+    if (!set.has(ei)) continue
+    damageEnemy(e, 5)
+    if (e.hp <= 0) bombKills++
   }
+  if (bombKills >= 4) unlockAchievement('noFire')
   explosions.push({
     x: b.x,
     y: b.y,
@@ -2696,8 +2692,6 @@ function shoot() {
 
 // 发射一发（含弹夹与自动换弹处理），返回是否成功射出
 function tryShootOnce() {
-  // 只要按过开火键，本轮就不再计入「不按开火键击杀」
-  fireUsedThisRun = true
   const canShoot = infiniteAmmoTimer > 0 || (!reloading && ammo > 0)
   if (!canShoot) {
     if (!reloading && ammo === 0) {
@@ -3271,8 +3265,8 @@ function spawnBossPits(n) {
     const at = Math.floor(Math.random() * candidates.length)
     const i = candidates.splice(at, 1)[0]
     map.tiles[i] = T.PIT
-    // 别把通往终点的路彻底封死
-    if (!canReach(map.goal, doorOpen)) {
+    // 别把通往终点的路彻底封死；门可以踩开关打开，按可通行评估
+    if (!canReach(map.goal, true)) {
       map.tiles[i] = T.FLOOR
     } else {
       const c = tileCenterOf(i)
@@ -4208,8 +4202,6 @@ function restoreLevelState(save) {
   }
   seed = save.seed
   tutorialRun = !!save.tutorial
-  fireUsedThisRun = !!save.fireUsed
-  noFireKillsThisRun = Number.isInteger(save.noFireKills) ? save.noFireKills : 0
   doorOpen = !!save.doorOpen
   startPos = tileCenter(map.start)
   goalPos = tileCenter(map.goal)
