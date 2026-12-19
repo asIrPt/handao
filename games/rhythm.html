@@ -7,6 +7,9 @@
   .hint { color:#8b93a7; margin-bottom:16px; }
   #drop { border:2px dashed #3a4360; border-radius:12px; padding:28px; text-align:center; color:#8b93a7; cursor:pointer; }
   #drop.over { border-color:#5ad1e6; color:#5ad1e6; }
+  #url { flex:1; min-width:220px; background:#0b0d14; border:1px solid #2a3a6b; border-radius:8px; padding:10px 12px; color:#dde3f0; font:inherit; }
+  #url:focus { outline:none; border-color:#5ad1e6; }
+  #musicList { flex:1; min-width:160px; background:#0b0d14; border:1px solid #2a3a6b; border-radius:8px; padding:9px 10px; color:#dde3f0; font:inherit; }
   canvas { width:100%; background:#0b0d14; border-radius:8px; margin-top:14px; }
   .row { display:flex; gap:16px; align-items:center; margin-top:12px; flex-wrap:wrap; }
   button.bind { min-width:64px; padding:6px 12px; font-size:13px; background:#1d2740; }
@@ -31,10 +34,21 @@
 </style>
 
 <h1>节拍 · 音高 · 上下序列</h1>
-<div class="hint">拖一个音频或视频进来（mp3 / wav / mp4 / m4a 都行）。红色竖线是检出的拍点，下面是对应的「比上一个高还是低」。</div>
+<div class="hint">拖一个音频或视频进来（mp3 / wav / mp4 / m4a 都行），或者贴一个网页链接。红色竖线是检出的拍点，下面是对应的「比上一个高还是低」。</div>
 
 <div id="drop">把音频拖到这里，或者点一下选文件</div>
 <input id="file" type="file" accept="audio/*,video/*" hidden>
+
+<div class="row">
+  <input id="url" type="url" placeholder="贴网页链接：B站、YouTube、音频直链都行" spellcheck="false">
+  <button id="fetch" type="button">从链接载入</button>
+</div>
+
+<div class="row">
+  <select id="musicList"><option value="">— music —</option></select>
+  <button id="loadMusic" type="button">载入 music 里的</button>
+  <span id="dirState" class="hint" style="margin:0"></span>
+</div>
 
 <div class="row">
   <label>判据
@@ -142,7 +156,7 @@ async function decode(arrayBuffer) {
   audioBuffer = buf
   sampleRate = buf.sampleRate
   const ch = buf.numberOfChannels
-  const n = Math.min(buf.length, sampleRate * 180)   // 最多分析 3 分钟，够测试了
+  const n = Math.min(buf.length, sampleRate * 600)   // 最多分析 10 分钟
   const out = new Float32Array(n)
   for (let c = 0; c < ch; c++) {
     const d = buf.getChannelData(c)
@@ -851,11 +865,11 @@ fileInput.addEventListener('change', async () => {
   if (f) await loadFile(f)
 })
 
-async function loadFile(f) {
-  fileName = f.name
-  document.getElementById('drop').textContent = `载入 ${f.name}…`
-  pcm = await decode(await f.arrayBuffer())
-  document.getElementById('drop').textContent = `${f.name}（${(pcm.length / sampleRate).toFixed(1)}s）— 换一个文件就再拖进来`
+async function useBuffer(buf, name) {
+  fileName = name
+  document.getElementById('drop').textContent = `载入 ${name}…`
+  pcm = await decode(buf)
+  document.getElementById('drop').textContent = `${name}（${(pcm.length / sampleRate).toFixed(1)}s）— 换一个就再拖进来，或者贴链接`
   cache = { pcm: null, mode: null, onsets: null }   // 换了文件，缓存作废
   document.getElementById('go').disabled = false
   document.getElementById('log').textContent = ''
@@ -863,9 +877,156 @@ async function loadFile(f) {
   draw(pcm, [])
 }
 
+async function loadFile(f) {
+  const buf = await f.arrayBuffer()
+  if (musicDir && AUDIO_RE.test(f.name)) await writeToMusic(f.name, buf)
+  await useBuffer(buf, f.name)
+}
+
+// ── music：玩家的歌存在自己设备的网页私仓（OPFS）里，不要授权，文件管理器里看不到 ──
+let musicDir = null
+const AUDIO_RE = /\.(mp3|wav|flac|m4a|aac|ogg|opus)$/i
+
+async function getOpfsMusicDir() {
+  if (!navigator.storage || !navigator.storage.getDirectory) return null
+  try {
+    const root = await navigator.storage.getDirectory()
+    return await root.getDirectoryHandle('music', { create: true })
+  } catch { return null }
+}
+
+async function refreshMusicList() {
+  const sel = document.getElementById('musicList')
+  const state = document.getElementById('dirState')
+  if (!musicDir) return
+  const names = []
+  try {
+    for await (const [name, h] of musicDir.entries()) {
+      if (h.kind === 'file' && AUDIO_RE.test(name)) names.push(name)
+    }
+  } catch (e) {
+    state.textContent = '读不到文件夹：' + (e.message || e)
+    return
+  }
+  names.sort((a, b) => a.localeCompare(b))
+  sel.innerHTML = ''
+  if (!names.length) {
+    const o = document.createElement('option'); o.value = ''; o.textContent = '（music 里还没有歌）'; sel.append(o)
+    state.textContent = 'music · 0 首'
+    return
+  }
+  for (const n of names) {
+    const o = document.createElement('option'); o.value = n; o.textContent = n; sel.append(o)
+  }
+  state.textContent = `music · ${names.length} 首`
+}
+
+async function setMusicDir(handle) {
+  musicDir = handle
+  await refreshMusicList()
+}
+
+async function writeToMusic(name, buf) {
+  if (!musicDir) return false
+  try {
+    const safe = name.replace(/[\\/:*?"<>|]/g, '_')
+    const fh = await musicDir.getFileHandle(safe, { create: true })
+    const w = await fh.createWritable()
+    await w.write(buf)
+    await w.close()
+    await refreshMusicList()
+    return true
+  } catch (e) {
+    document.getElementById('log').textContent = '存进 music 失败：' + (e.message || e)
+    return false
+  }
+}
+
+async function loadFromMusic() {
+  if (!musicDir) { document.getElementById('dirState').textContent = '这个浏览器没有 music 私仓（换 Chrome / Edge / Safari 新版）'; return }
+  const name = document.getElementById('musicList').value
+  if (!name) return
+  try {
+    const fh = await musicDir.getFileHandle(name)
+    const file = await fh.getFile()
+    await useBuffer(await file.arrayBuffer(), name)
+  } catch (e) {
+    document.getElementById('log').textContent = '载入失败：' + (e.message || e)
+  }
+}
+
+document.getElementById('loadMusic').addEventListener('click', loadFromMusic)
+
+// 启动：桌面和手机都用网页私仓的 music（不要授权）
+;(async () => {
+  const opfs = await getOpfsMusicDir()
+  if (opfs) { await setMusicDir(opfs); return }
+  document.getElementById('dirState').textContent = '这个浏览器没有 music 私仓（换 Chrome / Edge / Safari 新版）'
+})()
+
+// 从网页链接拿音频：页面跟本地的小服务（serve.mjs）要，B站/YouTube 由那边的 yt-dlp 解析。
+let fetchBase = undefined
+
+async function findFetchBase() {
+  const candidates = []
+  if (location.protocol === 'http:' || location.protocol === 'https:') candidates.push('')
+  candidates.push('http://127.0.0.1:8788')
+  for (const base of candidates) {
+    try {
+      const r = await fetch(base + '/api/ping', { cache: 'no-store' })
+      if (r.ok && (await r.json()).ok) { fetchBase = base; return base }
+    } catch { /* 换下一个 */ }
+  }
+  fetchBase = null
+  return null
+}
+
+async function loadFromUrl() {
+  const input = document.getElementById('url')
+  const raw = input.value.trim()
+  if (!raw) return
+  // 分享出来的常常是「标题 + 链接」一整段，从里面把链接挑出来
+  const m = raw.match(/https?:\/\/[^\s"'<>]+/i)
+  const url = m ? m[0].replace(/[)\]】}>，。]+$/, '') : raw
+  const btn = document.getElementById('fetch')
+  btn.disabled = true
+  document.getElementById('log').textContent = '正在从网页抓音频…'
+  try {
+    let base = fetchBase
+    if (!base) base = await findFetchBase()
+    if (base === null) {
+      throw new Error('没找到本地服务。在 rhythm 目录跑 node serve.mjs，再打开 http://127.0.0.1:8788/')
+    }
+    const res = await fetch(base + '/api/fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    })
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`
+      try { msg = (await res.json()).error || msg } catch { /* 不是 JSON */ }
+      throw new Error(msg)
+    }
+    // 头里只有 ASCII，文件名是 encodeURIComponent 过的
+    let name = '网页音频'
+    try { name = decodeURIComponent(res.headers.get('x-filename') || '') || name } catch { /* 用默认名 */ }
+    const buf = await res.arrayBuffer()
+    if (musicDir) await writeToMusic(name, buf)
+    await useBuffer(buf, name)
+  } catch (err) {
+    document.getElementById('log').textContent = '抓取失败：' + (err && err.message ? err.message : err)
+  } finally {
+    btn.disabled = false
+  }
+}
+
 document.getElementById('go').addEventListener('click', analyze)
 document.getElementById('play').addEventListener('click', play)
 document.getElementById('game').addEventListener('click', startGame)
+document.getElementById('fetch').addEventListener('click', loadFromUrl)
+document.getElementById('url').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); loadFromUrl() }
+})
 
 // 难度滑块一动就更新名字，不用等分析
 const LEVEL_NAMES = { 1: '轻松', 2: '容易', 3: '普通', 4: '偏难', 5: '困难' }
