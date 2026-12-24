@@ -1388,7 +1388,7 @@
     .m-ammo { color: #ffcf7a; font-size: 18px; font-weight: 600; }
     .m-time { color: #8fd0ff; font-size: 17px; font-weight: 600; }
     .m-ver { color: #6d7f92; font-size: 11px; letter-spacing: 1px; }
-    /* 暂停键：等同 PC 端 L 键 */
+    /* 暂停键：等同 PC 端 Esc 键 */
     .m-pause {
       display: block;
       position: fixed;
@@ -1960,7 +1960,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">1.8.13</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">1.8.14</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -1989,7 +1989,7 @@
           <div class="row"><span>鼠标左键 / 按住</span><span>射击（6 格 · 弹夹 5 发）</span></div>
           <div class="row"><span><kbd>R</kbd> 换弹（1.5 秒）</span><span>打空自动换弹</span></div>
           <div class="row"><span><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用道具</span><span>对应三个道具格</span></div>
-          <div class="row"><span><kbd>L</kbd> 暂停游戏</span><span>继续 / 重来</span></div>
+          <div class="row"><span><kbd>Esc</kbd> 暂停游戏</span><span>继续 / 重来</span></div>
           <div class="row"><span>走进金色终点</span><span>自动进入下一关</span></div>
         </div>
       </section>
@@ -2094,11 +2094,11 @@
       <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">♥♥♥</span>
       <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">5 / 5</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">1.8.13</span>
+      <span class="m-ver">1.8.14</span>
     </div>
   </div>
 
-  <!-- 手机端：暂停/退出（等同 PC 端 L 键） -->
+  <!-- 手机端：暂停/退出（等同 PC 端 Esc 键） -->
   <button class="m-pause" id="pause-btn" type="button">暂停</button>
 
   <!-- 手机端：技能瞄准提示 -->
@@ -2356,7 +2356,7 @@
                 <li>鼠标左键按住射击（射程 6 格）</li>
                 <li><kbd>R</kbd> 换弹（1.5 秒，打空自动换弹）</li>
                 <li><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用三个道具格（道具栏在地图下方，可直接点击）</li>
-                <li><kbd>L</kbd> 暂停游戏，暂停与死亡界面都可返回主菜单</li>
+                <li><kbd>Esc</kbd> 暂停游戏，暂停与死亡界面都可返回主菜单</li>
                 <li>主菜单或暂停菜单的「按键设置」中，前进、后退、开火、换弹、道具与暂停都可绑定键盘或鼠标按键（含左键 / 右键 / 中键 / 侧键）</li>
                 <li>鼠标移动瞄准与 F11 全屏为固定操作；鼠标左键只是默认开火键，可改绑</li>
                 <li>游戏内会屏蔽右键菜单、中键滚动、侧键前进 / 后退、双击选中文字与右键拖动</li>
@@ -2484,7 +2484,7 @@
         <button class="menu-btn small" id="pcbind-close" type="button">关闭</button>
       </div>
       <div class="pcbind-body">
-        <p class="pcbind-tip">点击右侧按键，然后按下键盘按键或鼠标按键即可替换（含左键 / 右键 / 中键 / 侧键）。按 Esc 取消，按键冲突时不会保存。</p>
+        <p class="pcbind-tip">点击右侧按键，然后按下键盘按键或鼠标按键即可替换（含左键 / 右键 / 中键 / 侧键）。按 Esc 取消（正在设置「暂停」时按 Esc 直接设为 Esc），按键冲突时不会保存。</p>
         <div class="pcbind-grid" id="pcbind-grid"></div>
         <p class="pcbind-fixed">固定操作：鼠标移动瞄准 · F11 / 右上角按钮全屏。所有功能都可绑定键盘或鼠标按键；开火默认鼠标左键，可改绑到其他按键。</p>
         <p class="pcbind-msg" id="pcbind-msg"></p>
@@ -2496,6 +2496,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=1.8.13" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=1.8.14" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>

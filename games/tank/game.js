@@ -1571,7 +1571,7 @@ const PC_BIND_DEFAULTS = {
   item1: 'KeyE',
   item2: 'KeyD',
   item3: 'KeyC',
-  pause: 'KeyL',
+  pause: 'Escape',
   // 鼠标左键只是默认开火键，也可以改绑到键盘或其他鼠标键
   fire: 'Mouse0',
 }
@@ -1667,6 +1667,11 @@ function loadPcBindings() {
         pcBindings[action] = 'Mouse0'
         continue
       }
+      // 暂停键默认由 L 改为 Esc，旧存档中的默认值一并迁移
+      if (action === 'pause' && code === 'KeyL') {
+        pcBindings[action] = 'Escape'
+        continue
+      }
       if (pcValidCode(code)) pcBindings[action] = code
     }
   } catch {
@@ -1741,6 +1746,11 @@ addEventListener(
     e.stopPropagation()
     if (e.stopImmediatePropagation) e.stopImmediatePropagation()
     if (e.code === 'Escape') {
+      // Esc 一般用于取消；正在绑定暂停键时，直接设为 Esc
+      if (pcCapturing === 'pause') {
+        pcBindings.pause = 'Escape'
+        savePcBindings()
+      }
       pcCapturing = null
       setPcBindMessage('')
       renderPcBindings()
