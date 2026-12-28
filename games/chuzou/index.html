@@ -748,6 +748,26 @@ var LEVELS = [
     },
     fogNear: 190, fogFar: 830,
     groundDay: [0.30, 0.21, 0.12], groundNight: [0.12, 0.085, 0.055]
+  },
+  {
+    id: 'frost', index: '关卡 03', name: '极寒地带', en: 'FROSTLAND',
+    seed: 'frostland-v1',
+    theme: 'snow',
+    noiseOff: 800,
+    waves: [
+      { amp: 0.58, len: 1080, phase: 4.0 },
+      { amp: 0.26, len: 470, phase: 1.2 },
+      { amp: 0.12, len: 210, phase: 5.6 },
+      { amp: 0.08, len: 96, phase: 2.2 }
+    ],
+    rampStart: 15, rampEnd: 220,
+    terrain: { hillAmp: 24.0, mtnProb: 0.58, mtnAmp: 90 },
+    sky: {
+      dayTop: new THREE.Color('#4a7fae'), dayBot: new THREE.Color('#e2edf5'),
+      duskTop: new THREE.Color('#4c4c8c'), duskBot: new THREE.Color('#d8a9c6')
+    },
+    fogNear: 170, fogFar: 760,
+    groundDay: [0.30, 0.35, 0.42], groundNight: [0.10, 0.12, 0.17]
   }
 ];
 var levelIdx = 0;
@@ -983,6 +1003,18 @@ function terrainVertexColor(x, z, y, gx, gz, out){
     out[2] = (sb + (rb - sb) * dRock) * (1 - dPeak) + 0.60 * dPeak;
     return;
   }
+  if (lv.theme === 'snow'){
+    /* 极寒地带：冷白雪地 → 陡坡/高处裸露蓝灰岩壁 → 高峰积雪更白 */
+    var sr = 0.80 + n * 0.07, sg = 0.86 + n * 0.06, sb = 0.92 + n * 0.05;
+    var rr = 0.36 + n * 0.06, rg = 0.41 + n * 0.06, rb = 0.48 + n * 0.06;
+    var dHigh = clamp((y - 12) / 34, 0, 1);
+    var dRock = clamp(dHigh * 0.85 + (slope - 0.32) * 1.9, 0, 1);
+    var dPeak = clamp((y - 36) / 30, 0, 1) * 0.85;
+    out[0] = (sr + (rr - sr) * dRock) * (1 - dPeak) + 0.97 * dPeak;
+    out[1] = (sg + (rg - sg) * dRock) * (1 - dPeak) + 0.98 * dPeak;
+    out[2] = (sb + (rb - sb) * dRock) * (1 - dPeak) + 1.00 * dPeak;
+    return;
+  }
   var gr = 0.22 + n * 0.10, gg = 0.45 + n * 0.12, gb = 0.17 + n * 0.07;
   var rr = 0.46 + n * 0.08, rg = 0.45 + n * 0.08, rb = 0.42 + n * 0.07;
   var highT = clamp((y - 20) / 48, 0, 1);
@@ -1137,6 +1169,44 @@ deadTrunkGeo.translate(0, 1.5, 0);
 var deadBranchGeo = new THREE.CylinderGeometry(0.045, 0.12, 1.5, 5);
 deadBranchGeo.translate(0, 0.72, 0);
 var rockDesertMat = new THREE.MeshStandardMaterial({ color: '#a8895f', roughness: 1, flatShading: true });
+
+/* ---------- 极寒地带装饰：积雪针叶松（三层松针 + 三层雪帽）/ 雪岩 / 冰面斑块 ---------- */
+var snowPineMat = new THREE.MeshStandardMaterial({ color: '#234c3e', roughness: 0.95 });
+var snowCapMat = new THREE.MeshStandardMaterial({ color: '#eef5fb', roughness: 0.9 });
+var rockSnowMat = new THREE.MeshStandardMaterial({ color: '#77828f', roughness: 1, flatShading: true });
+function pineCone(r, h, cy){ var g = new THREE.ConeGeometry(r, h, 7); g.translate(0, cy, 0); return g; }
+var snowPineGeoA = pineCone(2.05, 3.0, 2.3);    /* 底层松针：底 0.8 顶 3.8 */
+var snowPineGeoB = pineCone(1.55, 2.7, 4.0);    /* 中层：底 2.65 顶 5.35 */
+var snowPineGeoC = pineCone(1.05, 2.4, 5.6);    /* 顶层：底 4.4 顶 6.8 */
+var snowCapGeoA = pineCone(1.12, 1.55, 3.125);  /* 雪帽贴在各层上部锥面外侧 */
+var snowCapGeoB = pineCone(1.0, 1.65, 4.525);
+var snowCapGeoC = pineCone(0.6, 1.25, 6.175);
+
+var icePatches = [];   /* 已生成的冰面斑块：{x,z,y,heading,halfLen,halfWid,chunk} */
+var iceTex = canvasTex(128, function(g, S){
+  g.clearRect(0, 0, S, S);
+  var gr = g.createRadialGradient(S / 2, S / 2, 4, S / 2, S / 2, S / 2);
+  gr.addColorStop(0, 'rgba(224,245,255,0.95)');
+  gr.addColorStop(0.55, 'rgba(178,226,250,0.88)');
+  gr.addColorStop(0.86, 'rgba(152,208,240,0.42)');
+  gr.addColorStop(1, 'rgba(140,200,235,0)');
+  g.fillStyle = gr;
+  g.beginPath(); g.arc(S / 2, S / 2, S / 2, 0, TAU); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(S * 0.30, S * 0.36); g.lineTo(S * 0.47, S * 0.5); g.lineTo(S * 0.39, S * 0.64); g.stroke();
+  g.beginPath(); g.moveTo(S * 0.56, S * 0.42); g.lineTo(S * 0.71, S * 0.58); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(S * 0.2, S * 0.62); g.quadraticCurveTo(S * 0.5, S * 0.52, S * 0.8, S * 0.4); g.stroke();
+});
+iceTex.wrapS = iceTex.wrapT = THREE.ClampToEdgeWrapping;
+var iceMat = new THREE.MeshStandardMaterial({
+  map: iceTex, transparent: true, opacity: 0.92, roughness: 0.12, metalness: 0.15,
+  emissive: '#2f5f80', emissiveIntensity: 0.22, depthWrite: false,
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+});
+var iceUnitGeo = new THREE.PlaneGeometry(1, 1);
+iceUnitGeo.rotateX(-Math.PI / 2);
+var _iceNrm = new THREE.Vector3(), _qIceYaw = new THREE.Quaternion(), _qIceTilt = new THREE.Quaternion();
 
 /* ---------- 双侧路灯：灯杆 / 灯臂 / 灯头 / 发光灯罩 + 夜间发光光晕与路面光斑 ---------- */
 var LAMP_SIDES = [1, -1];   /* 道路两侧对称布设：+1 为行进方向右侧，-1 为左侧 */
@@ -1398,8 +1468,9 @@ function buildDecor(road, a, b, chunkId){
   var group = new THREE.Group();
   var rnd = mulberry32(hashSeed(road.seedText + '#' + chunkId));
   var items = [];
-  var trees = [], rocks = [], cacti = [], deadTrees = [];
+  var trees = [], rocks = [], cacti = [], deadTrees = [], pines = [];
   var desert = curLevel().theme === 'desert';
+  var snow = curLevel().theme === 'snow';
 
   function room(x, z, r){
     for (var i = 0; i < items.length; i++){
@@ -1481,6 +1552,22 @@ function buildDecor(road, a, b, chunkId){
       deadTrees.push({ x: dx, z: dz, y: surfaceY(dx, dz), sc: dsc, rot: rnd() * TAU, lean: (rnd() - 0.5) * 0.26 });
       colliders.add(dx, dz, 0.42 * dsc, 'tree', chunkId);
     }
+  } else if (snow){
+    /* 极寒地带：积雪针叶松（三层松针 + 三层雪帽） */
+    var nPine = 6 + Math.floor(rnd() * 5);
+    for (var spi = 0; spi < nPine; spi++){
+      var spIdx = a + Math.floor(rnd() * Math.max(1, b - a));
+      var spp = road.pts[spIdx], spn = road.nor[spIdx];
+      var spSide = rnd() < 0.5 ? 1 : -1;
+      var spOff = road.halfW + 3.4 + rnd() * 14;
+      var spx = spp.x + spn.x * spOff * spSide, spz = spp.y + spn.y * spOff * spSide;
+      var spsc = 0.78 + rnd() * 0.62;
+      var spR = 2.0 * spsc;
+      if (!room(spx, spz, spR)) continue;
+      items.push({ x: spx, z: spz, r: spR });
+      pines.push({ x: spx, z: spz, y: surfaceY(spx, spz), sc: spsc, rot: rnd() * TAU });
+      colliders.add(spx, spz, 0.5 * spsc, 'tree', chunkId);
+    }
   } else {
     var nTree = 5 + Math.floor(rnd() * 5);
     for (var t = 0; t < nTree; t++){
@@ -1499,7 +1586,7 @@ function buildDecor(road, a, b, chunkId){
   }
 
   /* 石块：沙漠里数量更多、偏砂岩色 */
-  var nRock = (desert ? 3 : 1) + Math.floor(rnd() * (desert ? 4 : 3));
+  var nRock = (desert ? 3 : (snow ? 2 : 1)) + Math.floor(rnd() * (desert ? 4 : (snow ? 3 : 3)));
   for (var q = 0; q < nRock; q++){
     var idx2 = a + Math.floor(rnd() * Math.max(1, b - a));
     var p2 = road.pts[idx2], n2 = road.nor[idx2];
@@ -1601,7 +1688,7 @@ function buildDecor(road, a, b, chunkId){
   }
 
   if (rocks.length){
-    var rk = new THREE.InstancedMesh(rockGeo2, desert ? rockDesertMat : rockMat2, rocks.length);
+    var rk = new THREE.InstancedMesh(rockGeo2, desert ? rockDesertMat : (snow ? rockSnowMat : rockMat2), rocks.length);
     rk.castShadow = true; rk.receiveShadow = true;
     for (var i3 = 0; i3 < rocks.length; i3++){
       var ro = rocks[i3];
@@ -1613,6 +1700,75 @@ function buildDecor(road, a, b, chunkId){
     }
     rk.instanceMatrix.needsUpdate = true;
     group.add(rk);
+  }
+
+  /* 极寒地带：雪松渲染（树干 + 三层松针 + 三层雪帽，共 7 个 InstancedMesh） */
+  if (pines.length){
+    var pTrunks = new THREE.InstancedMesh(treeTrunkGeo, trunkMat2, pines.length);
+    pTrunks.castShadow = true; pTrunks.receiveShadow = true;
+    for (var pi = 0; pi < pines.length; pi++){
+      var pn = pines[pi];
+      qt.setFromAxisAngle(up, pn.rot);
+      v3.set(pn.x, pn.y, pn.z);
+      s3.set(pn.sc, pn.sc * (0.9 + (pi % 3) * 0.12), pn.sc);
+      m4.compose(v3, qt, s3);
+      pTrunks.setMatrixAt(pi, m4);
+    }
+    pTrunks.instanceMatrix.needsUpdate = true;
+    group.add(pTrunks);
+    for (var pl = 0; pl < 3; pl++){
+      var pg = pl === 0 ? snowPineGeoA : (pl === 1 ? snowPineGeoB : snowPineGeoC);
+      var cg = pl === 0 ? snowCapGeoA : (pl === 1 ? snowCapGeoB : snowCapGeoC);
+      var pm = new THREE.InstancedMesh(pg, snowPineMat, pines.length);
+      var cm = new THREE.InstancedMesh(cg, snowCapMat, pines.length);
+      pm.castShadow = true; pm.receiveShadow = true; cm.castShadow = true;
+      for (var pj = 0; pj < pines.length; pj++){
+        var pn2 = pines[pj];
+        qt.setFromAxisAngle(up, pn2.rot);
+        v3.set(pn2.x, pn2.y, pn2.z);
+        s3.set(pn2.sc, pn2.sc * (0.9 + (pj % 3) * 0.12), pn2.sc);
+        m4.compose(v3, qt, s3);
+        pm.setMatrixAt(pj, m4);
+        cm.setMatrixAt(pj, m4);
+      }
+      pm.instanceMatrix.needsUpdate = true;
+      cm.instanceMatrix.needsUpdate = true;
+      group.add(pm); group.add(cm);
+    }
+  }
+
+  /* 冰面斑块（仅极寒地带）：路面上的椭圆冰面，开上去横向抓地骤降、容易打滑甩尾；每 57.6 m 赛段 1–2 块，起步 120 m 内不铺 */
+  if (snow){
+    var iceS0 = road.sArr[a], iceS1 = road.sArr[Math.min(road.sArr.length - 1, b)];
+    var nIce = rnd() < 0.72 ? 1 : 0;   /* 平均约每 80 m 一块，密度适中 */
+    for (var ii = 0; ii < nIce; ii++){
+      var iceS = iceS0 + rnd() * (iceS1 - iceS0);
+      if (iceS < 120) continue;
+      var iIdx = Math.min(road.pts.length - 2, Math.floor(iceS / DS));
+      var iF = clamp(iceS / DS - iIdx, 0, 1);
+      var iP = road.pts[iIdx], iQ = road.pts[iIdx + 1];
+      var iCx = iP.x + (iQ.x - iP.x) * iF, iCz = iP.y + (iQ.y - iP.y) * iF;
+      var iNor = road.nor[iIdx];
+      /* 冰面加大：半长 6.5–10.5 m、半宽 3.4–5.2 m（占路宽约 4 成到 6 成）；横向偏移随半宽收窄，保证不超出路面 */
+      var iHalfLen = 6.5 + rnd() * 4.0;
+      var iHalfWid = 3.4 + rnd() * 1.8;
+      var iLatMax = Math.max(0.5, road.halfW - iHalfWid - 0.8);
+      var iLat = (rnd() * 2 - 1) * iLatMax;
+      var iX = iCx + iNor.x * iLat, iZ = iCz + iNor.y * iLat;
+      var iHead = road.headingAt(iceS);
+      var iGrade = (roadElevAt(iIdx + 1) - roadElevAt(iIdx - 1)) / (2 * DS);
+      var iTx = Math.cos(iHead), iTz = Math.sin(iHead);
+      _iceNrm.set(-iGrade * iTx, 1, -iGrade * iTz).normalize();
+      var iMesh = new THREE.Mesh(iceUnitGeo, iceMat);
+      iMesh.position.set(iX, surfaceY(iX, iZ) + 0.09, iZ);
+      _qIceYaw.setFromAxisAngle(up, -iHead);
+      _qIceTilt.setFromUnitVectors(up, _iceNrm);
+      iMesh.quaternion.copy(_qIceTilt).multiply(_qIceYaw);
+      iMesh.scale.set(iHalfLen * 2, 1, iHalfWid * 2);
+      iMesh.renderOrder = 2;
+      group.add(iMesh);
+      icePatches.push({ x: iX, z: iZ, y: iMesh.position.y, heading: iHead, halfLen: iHalfLen, halfWid: iHalfWid, chunk: chunkId });
+    }
   }
 
   /* 路灯模型（道路两侧对称各一盏）：灯臂朝各自路面内侧，灯头位于本侧车道外缘上方 */
@@ -1679,6 +1835,9 @@ Road.prototype.trim = function(sNow){
     colliders.removeChunk(ch.id);
     for (var bi = fuelBarrels.length - 1; bi >= 0; bi--){
       if (fuelBarrels[bi].chunk === ch.id) fuelBarrels.splice(bi, 1);
+    }
+    for (var ii2 = icePatches.length - 1; ii2 >= 0; ii2--){
+      if (icePatches[ii2].chunk === ch.id) icePatches.splice(ii2, 1);
     }
   }
 };
@@ -1804,6 +1963,7 @@ scene.add(carObj);
 /* 车辆模型：每辆车各自一套 root（车身 carShell、车轮、车灯与灯光材质），切换车辆只切可见性与全局引用 */
 var vehModels = {};
 var carShell = null;    /* 车身/灯组：俯仰与侧倾只作用于车壳，车轮始终贴地 */
+var steerFork = null;    /* 摩托车前叉转向组（前轮/前叉/车把/前灯一起随转向偏转）；汽车为 null */
 var frontWheels = [];
 var allWheels = [];
 var headLights = [];
@@ -2114,8 +2274,161 @@ function buildTractorModel(){
   return { root: root, shell: shell, frontWheels: fw, allWheels: aw, headLights: hl, headLampMat: headLampMatL, tailLampMat: tailLampMatL, reverseLampMat: reverseLampMatL, driver: driver };
 }
 
+/* ---------- 车辆 03：猎风摩托（蓝白街车 + 全盔骑手，窄体轻巧） ---------- */
+function buildMotorcycleModel(){
+  var root = new THREE.Group();
+  carObj.add(root);
+  var shell = new THREE.Group();
+  root.add(shell);
+
+  var mainMat = new THREE.MeshStandardMaterial({ color: '#2b8cf0', metalness: 0.35, roughness: 0.38 });
+  var accentMat = new THREE.MeshStandardMaterial({ color: '#f2f6fa', metalness: 0.2, roughness: 0.5 });
+  var darkMat = new THREE.MeshStandardMaterial({ color: '#1b2026', metalness: 0.3, roughness: 0.6 });
+  var metalMat = new THREE.MeshStandardMaterial({ color: '#9aa6ae', metalness: 0.75, roughness: 0.35 });
+  var engineMat = new THREE.MeshStandardMaterial({ color: '#39424a', metalness: 0.45, roughness: 0.55 });
+  var tireMat = new THREE.MeshStandardMaterial({ color: '#15181b', roughness: 0.92 });
+  var rimMat = new THREE.MeshStandardMaterial({ color: '#c9d2d8', metalness: 0.85, roughness: 0.3 });
+  var jacketMat = new THREE.MeshStandardMaterial({ color: '#242a33', roughness: 0.72 });
+  var pantsMat = new THREE.MeshStandardMaterial({ color: '#2c3d59', roughness: 0.85 });
+  var gloveMat = new THREE.MeshStandardMaterial({ color: '#14181d', roughness: 0.8 });
+  var visorMat = new THREE.MeshStandardMaterial({ color: '#0d151d', metalness: 0.6, roughness: 0.2 });
+  var lamps = makeLampMats();
+  var headLampMatL = lamps.head, tailLampMatL = lamps.tail, reverseLampMatL = lamps.rev;
+
+  function addBox(w, h, d, mat, x, y, z, parent, rz){
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    if (rz) m.rotation.z = rz;
+    m.castShadow = true;
+    (parent || shell).add(m);
+    return m;
+  }
+  function addLimb(ax, ay, az, bx, by, bz, r, mat, parent, seg){
+    var dx = bx - ax, dy = by - ay, dz = bz - az;
+    var len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.01;
+    var m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.88, r, len, seg || 7), mat);
+    m.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / len, dy / len, dz / len));
+    m.castShadow = true;
+    (parent || shell).add(m);
+    return m;
+  }
+
+  /* 车架、发动机、油箱、车座与尾部（车头朝 +x） */
+  addBox(1.0, 0.1, 0.14, darkMat, 0.05, 0.8, 0);
+  addBox(0.5, 0.36, 0.34, engineMat, 0.08, 0.56, 0);
+  addBox(0.28, 0.12, 0.4, metalMat, 0.18, 0.74, 0);
+  addBox(0.44, 0.08, 0.3, darkMat, 0.06, 0.38, 0);
+  addBox(0.58, 0.28, 0.36, mainMat, 0.22, 0.93, 0, shell, -0.07);
+  addBox(0.46, 0.05, 0.14, accentMat, 0.22, 1.072, 0, shell, -0.07);
+  addBox(0.5, 0.1, 0.26, darkMat, -0.44, 0.92, 0);
+  addBox(0.22, 0.13, 0.24, mainMat, -0.74, 0.97, 0);
+  addBox(0.34, 0.15, 0.24, mainMat, -0.84, 0.93, 0);
+  /* 尾灯 + 倒车灯 */
+  addBox(0.045, 0.075, 0.17, tailLampMatL, -1.015, 0.94, 0);
+  addBox(0.04, 0.055, 0.09, reverseLampMatL, -1.015, 0.85, 0);
+  /* 后摇臂 + 脚踏 + 排气管 */
+  addBox(0.72, 0.07, 0.06, darkMat, -0.4, 0.5, 0.13, shell, 0.09);
+  addBox(0.72, 0.07, 0.06, darkMat, -0.4, 0.5, -0.13, shell, 0.09);
+  addBox(0.14, 0.05, 0.14, metalMat, -0.1, 0.48, 0.25);
+  addBox(0.14, 0.05, 0.14, metalMat, -0.1, 0.48, -0.25);
+  addLimb(0.0, 0.48, 0.22, -0.86, 0.8, 0.24, 0.048, metalMat);
+  var muff = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.052, 0.34, 9), metalMat);
+  muff.position.set(-0.92, 0.82, 0.24); muff.rotation.z = 0.36; muff.castShadow = true; shell.add(muff);
+  var muffTip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 9), darkMat);
+  muffTip.position.set(-1.08, 0.875, 0.24); muffTip.rotation.z = 0.36; shell.add(muffTip);
+
+  /* 车轮：前 r0.42 / 后 r0.44，spinScale 让滚动角速度与半径匹配 */
+  var aw = [];
+  function makeWheel(x, y, rad, width, spokes, parent){
+    var geo = new THREE.CylinderGeometry(rad, rad, width, 18);
+    geo.rotateX(Math.PI / 2);
+    var rimGeo = new THREE.CylinderGeometry(rad * 0.56, rad * 0.56, width + 0.015, 12);
+    rimGeo.rotateX(Math.PI / 2);
+    var hubGeo = new THREE.CylinderGeometry(rad * 0.18, rad * 0.18, width + 0.05, 8);
+    hubGeo.rotateX(Math.PI / 2);
+    var spokeGeo = new THREE.BoxGeometry(rad * 0.96, rad * 0.1, 0.03);
+    var w = new THREE.Mesh(geo, tireMat);
+    w.position.set(x, y, 0);
+    w.rotation.order = 'YXZ';
+    w.castShadow = true;
+    w.userData.spinScale = 0.42 / rad;
+    w.add(new THREE.Mesh(rimGeo, rimMat));
+    w.add(new THREE.Mesh(hubGeo, darkMat));
+    for (var sp = 0; sp < spokes; sp++){
+      var spoke = new THREE.Mesh(spokeGeo, rimMat);
+      spoke.rotation.z = sp * Math.PI / spokes;
+      w.add(spoke);
+    }
+    parent.add(w);
+    aw.push(w);
+    return w;
+  }
+  makeWheel(-0.76, 0.44, 0.44, 0.18, 4, root);
+
+  /* 前叉组：绕转向柱转动（前轮 + 前叉 + 车把 + 前灯 + 后视镜一起转） */
+  var fork = new THREE.Group();
+  fork.position.set(0.76, 0.8, 0);
+  shell.add(fork);
+  makeWheel(0.04, -0.38, 0.42, 0.13, 3, fork);
+  addLimb(-0.08, 0.14, 0.1, 0.035, -0.34, 0.1, 0.03, metalMat, fork);
+  addLimb(-0.08, 0.14, -0.1, 0.035, -0.34, -0.1, 0.03, metalMat, fork);
+  addBox(0.32, 0.055, 0.16, mainMat, 0.04, 0.07, 0, fork);
+  var bar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.62, 8), metalMat);
+  bar.rotation.x = Math.PI / 2; bar.position.set(-0.1, 0.28, 0); bar.castShadow = true; fork.add(bar);
+  addBox(0.1, 0.055, 0.14, darkMat, -0.1, 0.28, 0.27, fork);
+  addBox(0.1, 0.055, 0.14, darkMat, -0.1, 0.28, -0.27, fork);
+  addBox(0.05, 0.15, 0.24, darkMat, -0.15, 0.4, 0, fork, -0.35);
+  var bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.095, 0.12, 12), metalMat);
+  bucket.rotation.z = -Math.PI / 2; bucket.position.set(-0.02, 0.16, 0); bucket.castShadow = true; fork.add(bucket);
+  var lens = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.02, 12), headLampMatL);
+  lens.rotation.z = -Math.PI / 2; lens.position.set(0.045, 0.16, 0); fork.add(lens);
+  [-1, 1].forEach(function(sd){
+    addLimb(-0.1, 0.3, sd * 0.25, -0.13, 0.45, sd * 0.35, 0.014, darkMat, fork);
+    addBox(0.03, 0.075, 0.12, darkMat, -0.13, 0.48, sd * 0.36, fork);
+  });
+
+  /* 骑手：全盔 + 皮夹克 + 牛仔裤 + 靴子，前倾握住车把 */
+  addBox(0.3, 0.18, 0.32, pantsMat, -0.36, 1.0, 0);
+  addBox(0.3, 0.54, 0.38, jacketMat, -0.17, 1.27, 0, shell, -0.5);
+  addBox(0.03, 0.34, 0.3, mainMat, -0.302, 1.342, 0, shell, -0.5);
+  addBox(0.12, 0.12, 0.16, gloveMat, 0.0, 1.53, 0);
+  var helmet = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17, 1), mainMat);
+  helmet.position.set(0.02, 1.67, 0); helmet.castShadow = true; shell.add(helmet);
+  addBox(0.09, 0.05, 0.18, accentMat, -0.015, 1.82, 0, shell, 0.25);
+  addBox(0.07, 0.11, 0.26, visorMat, 0.155, 1.67, 0, shell, 0.12);
+  [-1, 1].forEach(function(sd){
+    var shoulder = [-0.04, 1.5, sd * 0.19];
+    var elbow = [0.27, 1.29, sd * 0.25];
+    var hand = [0.66, 1.1, sd * 0.27];
+    addLimb(shoulder[0], shoulder[1], shoulder[2], elbow[0], elbow[1], elbow[2], 0.062, jacketMat);
+    addLimb(elbow[0], elbow[1], elbow[2], hand[0], hand[1], hand[2], 0.052, jacketMat);
+    var gl = new THREE.Mesh(new THREE.IcosahedronGeometry(0.058, 0), gloveMat);
+    gl.position.set(hand[0], hand[1], hand[2]); gl.castShadow = true; shell.add(gl);
+  });
+  [-1, 1].forEach(function(sd){
+    addLimb(-0.34, 0.96, sd * 0.15, 0.02, 0.78, sd * 0.22, 0.082, pantsMat);
+    addLimb(0.02, 0.78, sd * 0.22, -0.1, 0.52, sd * 0.24, 0.07, pantsMat);
+    addBox(0.24, 0.1, 0.14, darkMat, -0.03, 0.5, sd * 0.24);
+  });
+
+  /* 夜间前灯光束（单灯居中） */
+  var hl = [];
+  var sl = new THREE.SpotLight(0xfff0cf, 0, 95, 0.42, 0.5, 1.1);
+  sl.position.set(0.85, 0.96, 0);
+  var tg = new THREE.Object3D();
+  tg.position.set(60, -2.6, 0);
+  root.add(tg);
+  sl.target = tg;
+  root.add(sl);
+  hl.push(sl);
+
+  return { root: root, shell: shell, frontWheels: [], allWheels: aw, headLights: hl, headLampMat: headLampMatL, tailLampMat: tailLampMatL, reverseLampMat: reverseLampMatL, fork: fork };
+}
+
 vehModels.coupe = buildCoupeModel();
 vehModels.tractor = buildTractorModel();
+vehModels.moto = buildMotorcycleModel();
 
 /* ---------- 合成引擎声 / 胎噪（首次用户操作后启用） ---------- */
 var audio = {
@@ -2348,12 +2661,17 @@ var CFG = {
      松开按键后角速度快速衰减停转；按过头了可直接反按另一个键转回来（如按住 W 翻过头再按 S 往回摆）；
      落地时按车身残角判定：|残角| > 46° 翻车，安全范围内自动回正 */
   flipRate: Math.PI / 4, flipResponse: 6.0,
-  groundHold: 0.12, crestWindow: 1.9, safePitch: 0.8
+  groundHold: 0.12, crestWindow: 1.9, safePitch: 0.8,
+  /* 坡道效果：上坡按阻力减速（slopePenalty × 坡度），下坡给额外加速度（slopeBoost × 坡度）；
+     满 24% 坡时约 -4.8 / +3.6 m/s²，不突破极速上限，静止时不溜车 */
+  slopeBoost: 15, slopePenalty: 20,
+  /* 冰面：驱动/刹车抓地打折（iceGrip），横向抓地几乎归零（iceLatGrip）→ 转弯明显打滑甩尾、松油门滑得更远 */
+  iceGrip: 0.42, iceLatGrip: 0.05
 };
 var CAR_PIVOT_Y = 0.72;      /* 空翻绕车身重心（约半车高）旋转：随所选车辆变化 */
 
 /* =========================================================
-   7.5 车辆表：两辆车各有独立参数（物理覆写 CFG、模型用 vehModels）
+   7.5 车辆表：三辆车各有独立参数（物理覆写 CFG、模型用 vehModels）
    ========================================================= */
 var VEHICLES = [
   { id: 'coupe', index: '车辆 01', name: '赤焰轿跑', en: 'SUNRISE COUPE',
@@ -2367,7 +2685,13 @@ var VEHICLES = [
     stats: [['极速', '86 km/h', 66], ['加速', '慢', 56], ['操控', '钝', 52], ['越野', '强', 95]],
     pivotY: 1.06, bodyR: 1.02, bodyOffsets: [1.22, -0.95],
     cfg: { maxSpeed: 24, maxReverse: 8, reverseAccel: 5.6, accel: 9.2, brake: 30, turnRate: 1.8, drag: 12.5 / 36, latMax: 14, lateralGrip: 9.2, grassSpeed: 0.86, grassDrag: 0.32, grassGrip: 0.95 },
-    engine: { rpmBase: 30, rpmSpan: 88, filterBase: 230, filterSpan: 900, gain: 1.55 } }
+    engine: { rpmBase: 30, rpmSpan: 88, filterBase: 230, filterSpan: 900, gain: 1.55 } },
+  { id: 'moto', index: '车辆 03', name: '猎风摩托', en: 'WIND CHASER',
+    desc: '猎风摩托：极速 140 km/h，起步最猛、转向最灵、压弯很凶，但草地几乎跑不动，车身轻、腾空后也更容易翻。',
+    stats: [['极速', '140 km/h', 100], ['加速', '猛', 96], ['操控', '极灵', 100], ['越野', '差', 22]],
+    pivotY: 0.58, bodyR: 0.7, bodyOffsets: [0.85, 0, -0.85], lean: 0.24,
+    cfg: { maxSpeed: 39, maxReverse: 9, reverseAccel: 7, accel: 17, brake: 24, turnRate: 2.9, drag: 12.5 / 36, latMax: 24, lateralGrip: 12.5, grassSpeed: 0.42, grassDrag: 0.85, grassGrip: 0.62 },
+    engine: { rpmBase: 62, rpmSpan: 175, filterBase: 600, filterSpan: 2300, gain: 0.85 } }
 ];
 var CFG_BASE = {};
 for (var ck in CFG) CFG_BASE[ck] = CFG[ck];
@@ -2381,6 +2705,7 @@ function applyVehicle(idx){
   }
   if (m){
     carShell = m.shell; frontWheels = m.frontWheels; allWheels = m.allWheels; headLights = m.headLights;
+    steerFork = m.fork || null;
     headLampMat = m.headLampMat; tailLampMat = m.tailLampMat; reverseLampMat = m.reverseLampMat;
   }
   CAR_PIVOT_Y = v.pivotY;
@@ -2398,6 +2723,7 @@ var car = {
   bodyPitch: 0, bodyRoll: 0, slip: 0,
   vy: 0, airborne: false, airPitch: 0, flipVel: 0, airTime: 0,
   groundHold: 0, tiltX: 0, tiltZ: 0,
+  onIce: false, iceCool: 0,
   crashed: false, crashDir: 1, crashT: 0
 };
 var _upV = new THREE.Vector3(0, 1, 0);
@@ -2450,6 +2776,7 @@ function resetCar(hard){
   car.bodyPitch = 0; car.bodyRoll = 0; car.slip = 0;
   car.vy = 0; car.airborne = false; car.airPitch = 0; car.flipVel = 0; car.airTime = 0;
   car.groundHold = 0; car.tiltX = 0; car.tiltZ = 0;
+  car.onIce = false; car.iceCool = 0;
   car.crashed = false; car.crashDir = 1; car.crashT = 0;
   car.near = road.nearest(car.x, car.z, 0);
   car.y = car.suspY = surfaceY(car.x, car.z);
@@ -2493,6 +2820,31 @@ function stepCar(dt){
   var lateralGrip = lerp(CFG.grassLatGrip, CFG.lateralGrip, car.surface);
   var top = CFG.maxSpeed * lerp(CFG.grassSpeed, 1, car.surface);
 
+  /* 冰面检测（仅极寒地带）：车身中心落在椭圆冰面内 → 驱动/刹车抓地打折、横向抓地骤降，转弯容易打滑甩尾 */
+  var onIce = false;
+  if (curLevel().theme === 'snow' && !car.airborne && icePatches.length){
+    for (var ip = 0; ip < icePatches.length; ip++){
+      var ic = icePatches[ip];
+      var icDx = car.x - ic.x, icDz = car.z - ic.z;
+      if (icDx * icDx + icDz * icDz > 240) continue;   /* 半长最大约 10.5 m，粗筛半径放宽 */
+      var icCh = Math.cos(ic.heading), icSh = Math.sin(ic.heading);
+      var icU = icDx * icCh + icDz * icSh, icV = -icDx * icSh + icDz * icCh;
+      if ((icU * icU) / (ic.halfLen * ic.halfLen) + (icV * icV) / (ic.halfWid * ic.halfWid) <= 1){ onIce = true; break; }
+    }
+  }
+  if (car.iceCool > 0) car.iceCool = Math.max(0, car.iceCool - dt);
+  if (onIce && !car.onIce && car.iceCool <= 0){
+    toast('冰面 · 小心打滑');
+    car.iceCool = 3.5;
+  }
+  car.onIce = onIce;
+  var yawGrip = grip;   /* 冰上不因驱动抓地变弱而削弱转向：车头照转、速度方向不跟 → 明显甩尾 */
+  if (onIce){
+    grip *= CFG.iceGrip;
+    lateralGrip *= CFG.iceLatGrip;
+    yawGrip = 1;
+  }
+
   /* 世界速度保留惯性；投影到车头/车右方向分别计算驱动力与侧向抓地 */
   var fx = Math.cos(car.angle), fz = Math.sin(car.angle);
   var rx = -fz, rz = fx;
@@ -2510,8 +2862,25 @@ function stepCar(dt){
       else vf -= CFG.reverseAccel * grip * dt;        /* 停稳后进入倒挡 */
     }
     vf -= vf * drag * dt;
+    /* 坡道效果：上坡减速、下坡加速——沿当前行驶方向取地形纵坡（正值=正在上坡）；
+       静止时不作用（不会自己溜坡）；上坡减速只当阻力，最多把速度减到 0，不会推成倒车 */
+    var slopeX = (surfaceY(car.x + 2.2, car.z) - surfaceY(car.x - 2.2, car.z)) / 4.4;
+    var slopeZ = (surfaceY(car.x, car.z + 2.2) - surfaceY(car.x, car.z - 2.2)) / 4.4;
+    var slopeF = clamp(slopeX * fx + slopeZ * fz, -0.35, 0.35);
+    if (Math.abs(vf) > 0.15){
+      var uphill = slopeF * (vf >= 0 ? 1 : -1);
+      if (uphill < 0){
+        /* 正在下坡：额外加速（uphill 为负，减去负值 = 加速） */
+        vf -= uphill * CFG.slopeBoost * dt;
+      } else if (uphill > 0){
+        /* 正在上坡：按阻力减速，只减到 0 */
+        var nvf = vf - uphill * CFG.slopePenalty * dt;
+        if ((vf > 0 && nvf < 0) || (vf < 0 && nvf > 0)) nvf = 0;
+        vf = nvf;
+      }
+    }
     if (!keys.up && !keys.down){
-      var rolling = 0.35 * dt;
+      var rolling = (onIce ? 0.08 : 0.35) * dt;   /* 冰面上松油门滑行更远 */
       vf = Math.abs(vf) <= rolling ? 0 : vf - Math.sign(vf) * rolling;
     }
     if (vf > top) vf = Math.max(top, vf - CFG.brake * 0.35 * dt);
@@ -2546,7 +2915,7 @@ function stepCar(dt){
   var targetYaw, yawResp;
   if (!car.airborne){
     var yawCap = Math.min(CFG.turnRate, CFG.latMax / Math.max(spd, 4));
-    targetYaw = car.steer * yawCap * authority * dir * (0.55 + 0.45 * grip);
+    targetYaw = car.steer * yawCap * authority * dir * (0.55 + 0.45 * yawGrip);
     yawResp = CFG.yawResponse;
   } else {
     /* 空中只有很小的方向修正量，主要靠腾空前的动量 */
@@ -2689,7 +3058,8 @@ function applyCarPose(dt){
   var speedRatio = clamp(Math.abs(car.speed) / CFG.maxSpeed, 0, 1);
   /* 空中不再有悬挂加减速：车身姿态放松回中 */
   var targetPitch = car.airborne ? 0 : clamp(car.accelLong * 0.0035, -0.075, 0.05);
-  var targetRoll = car.airborne ? 0 : -car.steer * speedRatio * 0.075;
+  var leanAmt = curVehicle().lean || 0.075;   /* 摩托车压弯幅度更大 */
+  var targetRoll = car.airborne ? 0 : -car.steer * speedRatio * leanAmt;
   car.bodyPitch = lerp(car.bodyPitch, targetPitch, 1 - Math.exp(-8 * dt));
   car.bodyRoll = lerp(car.bodyRoll, targetRoll, 1 - Math.exp(-8 * dt));
 
@@ -2710,6 +3080,7 @@ function applyCarPose(dt){
 
   /* 前轮转向 + 四轮滚动；辐条让滚动在视觉上可见 */
   var steerVis = -car.steer * 0.42;
+  if (steerFork) steerFork.rotation.y = steerVis;   /* 摩托车：前叉组整体转向 */
   for (var i = 0; i < frontWheels.length; i++) frontWheels[i].rotation.y = steerVis;
   for (var j = 0; j < allWheels.length; j++) allWheels[j].rotation.z = car.wheelSpin * (allWheels[j].userData.spinScale || 1);
 
@@ -2993,6 +3364,19 @@ function drawMiniMap(){
   g.lineWidth = 1.6 / k;
   g.stroke();
   g.restore();
+
+  /* 冰面标记（仅极寒地带）：淡蓝椭圆 */
+  for (var ipm = 0; ipm < icePatches.length; ipm++){
+    var icm = icePatches[ipm];
+    var imx = cx + (icm.x - car.x) * k, imy = cy + (icm.z - car.z) * k;
+    if (imx < -24 || imy < -24 || imx > W + 24 || imy > H + 24) continue;
+    g.save();
+    g.translate(imx, imy); g.rotate(icm.heading);
+    g.scale(icm.halfLen * k, icm.halfWid * k);
+    g.beginPath(); g.arc(0, 0, 1, 0, TAU);
+    g.fillStyle = 'rgba(150,220,255,0.72)'; g.fill();
+    g.restore();
+  }
 
   /* 油桶标记：黄心橙边小圆点 */
   for (var fb = 0; fb < fuelBarrels.length; fb++){
@@ -3645,6 +4029,53 @@ function updateTumbleweeds(dt){
 }
 
 /* =========================================================
+   11.7 飘雪（极寒地带专属）：围绕车辆循环飘落的白色雪点，只在该关卡显示
+   ========================================================= */
+var SNOW_N = 300, SNOW_R = 46, SNOW_H = 24;
+var snowFlakes = [];
+var snowPosArr = new Float32Array(SNOW_N * 3);
+for (var sni = 0; sni < SNOW_N; sni++){
+  snowFlakes.push({ x: 0, y: 0, z: 0, sp: 2.2 + Math.random() * 2.8, ph: Math.random() * TAU });
+}
+var snowGeo = new THREE.BufferGeometry();
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPosArr, 3));
+var snowPointsMat = new THREE.PointsMaterial({ color: '#ffffff', size: 0.26, sizeAttenuation: true, transparent: true, opacity: 0.85, depthWrite: false, fog: false });
+var snowPoints = new THREE.Points(snowGeo, snowPointsMat);
+snowPoints.frustumCulled = false;
+snowPoints.visible = false;
+scene.add(snowPoints);
+function resetSnow(){
+  for (var i = 0; i < SNOW_N; i++){
+    var f = snowFlakes[i];
+    f.x = car.x + (Math.random() * 2 - 1) * SNOW_R;
+    f.y = car.y + 1 + Math.random() * SNOW_H;
+    f.z = car.z + (Math.random() * 2 - 1) * SNOW_R;
+  }
+}
+function updateSnow(dt, t){
+  var snow = curLevel().theme === 'snow';
+  if (!snow){
+    if (snowPoints.visible) snowPoints.visible = false;
+    return;
+  }
+  snowPoints.visible = true;
+  for (var i = 0; i < SNOW_N; i++){
+    var f = snowFlakes[i];
+    f.y -= f.sp * dt;
+    f.x += (1.1 + Math.sin(t * 0.9 + f.ph) * 0.9) * dt;
+    f.z += (0.5 + Math.cos(t * 0.7 + f.ph) * 0.7) * dt;
+    var dx = f.x - car.x, dz = f.z - car.z;
+    if (f.y < car.y - 2 || dx * dx + dz * dz > SNOW_R * SNOW_R){
+      f.x = car.x + (Math.random() * 2 - 1) * SNOW_R;
+      f.z = car.z + (Math.random() * 2 - 1) * SNOW_R;
+      f.y = car.y + SNOW_H * (0.6 + Math.random() * 0.4);
+    }
+    snowPosArr[i * 3] = f.x; snowPosArr[i * 3 + 1] = f.y; snowPosArr[i * 3 + 2] = f.z;
+  }
+  snowGeo.attributes.position.needsUpdate = true;
+}
+
+/* =========================================================
    12. 循环
    ========================================================= */
 var lastT = 0, hudTick = 0, mapTick = 0, statTick = 0;
@@ -3696,7 +4127,7 @@ function frame(now){
     updateAudio();
   }
   updateTerrain(car.x, car.z, 2);
-  if (state !== 'paused') updateTumbleweeds(dt);
+  if (state !== 'paused'){ updateTumbleweeds(dt); updateSnow(dt, now / 1000); }
 
   updateCamera(dt);
   renderFrame();
@@ -3741,6 +4172,7 @@ function prepareWorld(){
   }
   colliders.clear();
   fuelBarrels.length = 0;
+  icePatches.length = 0;
   resetTumbleweeds();
   roadHashReset();
   terrainReset();
@@ -3753,6 +4185,7 @@ function prepareWorld(){
   trackGroup.add(startBand);
   updateTerrain(0, 0, 0, true);
   resetCar(true);
+  resetSnow();
   rebuildRings();
   updateDayLight();
   drawMiniMap();
@@ -3838,6 +4271,7 @@ function updateLevelUI(){
 function applyLevelTheme(){
   var lv = curLevel();
   if (scene.fog){ scene.fog.near = lv.fogNear; scene.fog.far = lv.fogFar; }
+  if (roadMat) roadMat.color.set(lv.theme === 'snow' ? '#d6e4ef' : '#ffffff');   /* 极寒地带路面偏冷灰白 */
   updateDayLight();
   updateLevelUI();
 }
@@ -4051,6 +4485,9 @@ window.__RACING3D__ = {
   get levelIdx(){ return levelIdx; },
   get theme(){ return curLevel().theme; },
   get tumbleweeds(){ return tumbleweeds; },
+  get icePatches(){ return icePatches; },
+  get onIce(){ return car.onIce; },
+  get snowPoints(){ return snowPoints; },
   switchLevel: function(i){
     if (state !== 'menu') return levelIdx;
     levelIdx = ((i % LEVELS.length) + LEVELS.length) % LEVELS.length;
