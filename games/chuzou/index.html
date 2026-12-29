@@ -433,7 +433,7 @@
     <button class="mbtn primary" data-over="restart">重新开始 <span class="k">R / Enter</span></button>
     <button class="mbtn" data-over="menu">返回主界面</button>
     <div class="card-tip">本次行驶 <b id="overDist">0</b> m · 最高 <b id="overBest">0</b> km/h</div>
-    <div class="card-tip" id="overRecord" style="margin-top:2px">历史最远纪录 <b>0</b> m</div>
+    <div class="card-tip" id="overRecord" style="margin-top:2px">本车本关最远纪录 <b>0</b> m</div>
   </div>
 </div>
 
@@ -455,7 +455,7 @@
       <div class="menu-level"><span id="lvlIndex">关卡 01</span><b id="lvlName">晨曦公路</b><em id="lvlEn">SUNRISE HIGHWAY</em></div>
       <div class="menu-switch-hint"><span class="kbm-only">按 <kbd>A</kbd>/<kbd>D</kbd> 或 <kbd>←</kbd>/<kbd>→</kbd> 切换关卡，也可以点屏幕两侧的箭头</span><span class="touch-only">点屏幕两侧的箭头切换关卡</span></div>
     </div>
-    <div class="menu-record">最远纪录 <b id="menuBestDist">暂无</b></div>
+    <div class="menu-record">本车本关最远纪录 <b id="menuBestDist">暂无</b></div>
     <div class="menu-rot">横屏游玩视野更宽</div>
     <div class="menu-actions">
       <button class="menu-start" id="btnCarNext"><span>下一步 · 选关</span><em>点击 / Enter</em></button>
@@ -464,7 +464,7 @@
       <button class="menu-ghost" id="btnFull">全屏 <em>F</em></button>
       <button class="menu-ghost" id="btnKeys">键位 <em>自定义</em></button>
     </div>
-    <div class="menu-meta">路宽 <b>17.6 m</b> · 最大纵坡 <b>24%</b> · 满油续航 <b>40 秒</b><br>路边油桶碰到即补满，油桶间隔随里程越来越长 · 历史最远纪录跨车辆与关卡保留</div>
+    <div class="menu-meta">路宽 <b>17.6 m</b> · 最大纵坡 <b>24%</b> · 满油续航 <b>40 秒</b><br>路边油桶碰到即补满，油桶间隔随里程越来越长 · 最远纪录按 车辆 × 关卡 分别保存（共 9 条）</div>
   </div>
   <div class="menu-keys">
     <span><kbd>↑</kbd><kbd>W</kbd> 油门</span>
@@ -2714,6 +2714,7 @@ function applyVehicle(idx){
   for (var k2 in v.cfg) CFG[k2] = v.cfg[k2];
   updateDayLight();
   updateVehicleUI();
+  syncBestToCombo();   /* 选车页记录随车辆切换 */
 }
 
 var car = {
@@ -2738,19 +2739,53 @@ var _pivV = new THREE.Vector3();
 var _eBody = new THREE.Euler(0, 0, 0, 'YXZ');
 var keys = { up: false, down: false, left: false, right: false };
 var run = { dist: 0, elapsed: 0, best: 0, fuel: FUEL_MAX, fuelFlash: 0, newRecord: false, prevBest: 0 };
-/* 历史最远距离纪录：localStorage 持久化（跨局、跨关卡保留） */
-var BEST_KEY = 'chuzou_best_dist_v1';
-var bestDist = (function(){
+/* 最远距离纪录：每辆车 × 每个关卡各存一条（3 车 × 3 关 = 9 条），localStorage 持久化；键名 '车辆id:关卡id' */
+var BEST_KEY = 'chuzou_best_dist_v2';
+var BEST_KEY_V1 = 'chuzou_best_dist_v1';
+var bestMap = (function(){
+  var m = {};
   try {
-    var v = parseFloat(window.localStorage && localStorage.getItem(BEST_KEY));
-    return (isFinite(v) && v > 0) ? v : 0;
-  } catch (e){ return 0; }
+    var raw = window.localStorage && localStorage.getItem(BEST_KEY);
+    if (raw){
+      var o = JSON.parse(raw);
+      if (o && typeof o === 'object'){
+        for (var k in o){
+          if (Object.prototype.hasOwnProperty.call(o, k)){
+            var v = +o[k];
+            if (isFinite(v) && v > 0) m[k] = v;
+          }
+        }
+      }
+    } else {
+      /* 旧版只有一条全局纪录：迁移到默认组合（赤焰轿跑 × 晨曦公路），不丢旧成绩 */
+      var old = parseFloat(window.localStorage && localStorage.getItem(BEST_KEY_V1));
+      if (isFinite(old) && old > 0) m['coupe:sunrise'] = old;
+    }
+  } catch (e){}
+  return m;
 })();
+function bestKeyNow(){
+  var v = VEHICLES[vehIdx] || VEHICLES[0];
+  var lv = LEVELS[levelIdx] || LEVELS[0];
+  return v.id + ':' + lv.id;
+}
+var bestKey = bestKeyNow();
+var bestDist = bestMap[bestKey] || 0;
 var bestSaved = Math.round(bestDist), bestSaveT = 0;
+/* 切换车辆或关卡后：把当前显示的纪录切到对应组合 */
+function syncBestToCombo(){
+  bestKey = bestKeyNow();
+  bestDist = bestMap[bestKey] || 0;
+  bestSaved = Math.round(bestDist);
+  bestSaveT = 0;
+  updateBestUI();
+}
 function saveBestDist(){
   var rd = Math.round(bestDist);
+  if (rd > 0) bestMap[bestKey] = rd;
+  else delete bestMap[bestKey];   /* 0 纪录不落盘，保持档案干净 */
   bestSaved = rd;
-  try { if (window.localStorage) localStorage.setItem(BEST_KEY, String(rd)); } catch (e){}
+  try { if (window.localStorage) localStorage.setItem(BEST_KEY, JSON.stringify(bestMap)); } catch (e){}
 }
 function updateBestUI(){
   var mb = document.getElementById('menuBestDist');
@@ -2792,6 +2827,7 @@ function resetCar(hard){
   camera.lookAt(camLook);
   look.yaw = 0; look.pitch = 0; look.tYaw = 0; look.tPitch = 0;
 
+  syncBestToCombo();   /* 开局前把纪录切到当前 车辆 × 关卡 */
   run.dist = 0; run.elapsed = 0; run.best = 0; run.fuel = FUEL_MAX; run.fuelFlash = 0;
   run.newRecord = false; run.prevBest = bestDist; bestSaveT = 0;
   updateBestUI();
@@ -3127,6 +3163,7 @@ function updateRun(dt){
   if (run.dist > bestDist){
     if (!run.newRecord && run.prevBest > 0.5 && run.dist > run.prevBest) toast('刷新最远纪录！');
     bestDist = run.dist;
+    bestMap[bestKey] = bestDist;
     run.newRecord = true;
     updateBestUI();
     bestSaveT += dt;
@@ -4203,7 +4240,7 @@ function showOver(){
   if (overDistEl) overDistEl.textContent = Math.round(run.dist);
   if (overBestEl) overBestEl.textContent = Math.round(run.best);
   if (overRecordEl){
-    overRecordEl.innerHTML = '历史最远纪录 <b>' + Math.round(bestDist) + '</b> m' + (run.newRecord ? ' · <span style="color:#8cf0d1">本局刷新</span>' : '');
+    overRecordEl.innerHTML = '本车本关最远纪录 <b>' + Math.round(bestDist) + '</b> m' + (run.newRecord ? ' · <span style="color:#8cf0d1">本局刷新</span>' : '');
   }
   overEl.classList.add('show');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -4274,6 +4311,7 @@ function applyLevelTheme(){
   if (roadMat) roadMat.color.set(lv.theme === 'snow' ? '#d6e4ef' : '#ffffff');   /* 极寒地带路面偏冷灰白 */
   updateDayLight();
   updateLevelUI();
+  syncBestToCombo();   /* 选关页记录随关卡切换 */
 }
 function switchLevel(dir){
   if (state !== 'menu' || keyModalOpen) return;
@@ -4466,6 +4504,14 @@ window.__RACING3D__ = {
   get keys(){ return keys; },
   get touchCtrl(){ return touchCtrl; },
   get bestDist(){ return bestDist; },
+  get bestKey(){ return bestKey; },
+  get bestMap(){
+    var o = {};
+    for (var bk in bestMap){
+      if (Object.prototype.hasOwnProperty.call(bestMap, bk)) o[bk] = Math.round(bestMap[bk]);
+    }
+    return o;
+  },
   get volumes(){ return { music: volumes.music, sfx: volumes.sfx }; },
   setVolumes: function(m, s){
     if (isFinite(m)) volumes.music = clamp(+m, 0, 1);
@@ -4474,7 +4520,7 @@ window.__RACING3D__ = {
   },
   get bgmEl(){ return bgmEl; },
   get overDelay(){ return OVER_DELAY_MS; },
-  setBestDist: function(v){ bestDist = Math.max(0, +v || 0); saveBestDist(); updateBestUI(); },
+  setBestDist: function(v){ bestDist = Math.max(0, +v || 0); bestMap[bestKey] = bestDist; saveBestDist(); updateBestUI(); },
   get newRecord(){ return run.newRecord; },
   get levels(){ return LEVELS.map(function(l){ return { id: l.id, index: l.index, name: l.name, en: l.en, theme: l.theme }; }); },
   get vehicles(){ return VEHICLES.map(function(v){ return { id: v.id, index: v.index, name: v.name, en: v.en, cfg: v.cfg }; }); },
