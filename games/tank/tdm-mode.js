@@ -143,7 +143,7 @@ export function createTdmMode(opts = {}) {
     <div class="tdm-help tdm-help-m">
       左摇杆移动 · 右侧摇杆：方案一拖动瞄准、松手发射；方案二按住持续开火（炮筒跟左摇杆）<br />
       「换弹」键换弹 · 点底部武器名换枪（仅复活后的 1.5 秒无敌内）<br />
-      开启自动开火后，方案一准星压住敌人会自动连发（120mm 蓄满自动发射）<br />
+      开启自动开火后，方案一准星压住敌人会自动连发（120mm 按住即蓄力，蓄满自动发射）<br />
       右侧「暂停」：继续 / 自动开火 / 重开一局 / 返回主菜单
     </div>
     <div class="tdm-over hidden">
@@ -759,7 +759,7 @@ export function createTdmMode(opts = {}) {
   function drawFrame() {
     updateCamera()
 
-    ctx.fillStyle = '#1a1f27'
+    ctx.fillStyle = '#070a0f'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.save()
     ctx.translate(canvas.width / 2, canvas.height / 2)

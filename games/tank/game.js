@@ -2534,14 +2534,30 @@ if (aimStickEl) {
       if (tdmMode.onTouchRelease) tdmMode.onTouchRelease()
       return
     }
-    if (!shouldFire) return
+    if (!shouldFire) {
+      // 取消蓄力（不发射）
+      if (armedSlot < 0 && weapon().charge) {
+        chargeHeld = false
+        chargeT = 0
+        lastChargeTick = -1
+        updateHud()
+      }
+      return
+    }
     if (armedSlot >= 0) {
       // 有选中技能：松手释放技能
       releaseSkill()
     } else {
-      // 普通射击：松手打出一发，方向为最后瞄准方向
+      // 松手发出方向为最后瞄准方向：蓄力武器按当前蓄力发射（射程随蓄力提升），普通武器打一发
       player.turret = touchAim.used ? touchAim.angle : player.turret
-      tryShootOnce()
+      if (weapon().charge) {
+        chargeHeld = false
+        tryShootCharged()
+        lastChargeTick = -1
+        updateHud()
+      } else {
+        tryShootOnce()
+      }
     }
   }
   document.addEventListener('pointerdown', (e) => {

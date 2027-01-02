@@ -118,8 +118,13 @@ export function readFire(o = {}) {
     single = false,
   } = o
   let hold = !!firingHold
-  // 方案一：按住只瞄准；开了自动开火且准星压住敌人就连发（蓄力武器会持续蓄力，蓄满由 autoRelease 自动发射）
-  if (scheme === 1 && aimActive) hold = !!(autoFire && aimUsed && autoTargetOk)
+  // 方案一：按住只瞄准；开了自动开火且准星压住敌人就连发。
+  // 蓄力武器：按住右摇杆即持续蓄力（无论是否瞄准敌人，可对空蓄力放空枪、松手发射）；
+  // 开启自动开火时蓄满会自动发射
+  if (scheme === 1 && aimActive) {
+    if (isCharge) hold = true
+    else hold = !!(autoFire && aimUsed && autoTargetOk)
+  }
   if (single) hold = true
   const autoRelease = !!(isCharge && hold && autoFire && chargeT >= chargeTime - 1e-4)
   return { hold, autoRelease, single: !!single }
