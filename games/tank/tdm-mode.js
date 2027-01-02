@@ -182,7 +182,8 @@ export function createTdmMode(opts = {}) {
 
   // ---------- 状态 ----------
   const keys = new Set()
-  const NO_MOUSE = new Set()
+  // 鼠标按键状态（鼠标侧键/中键/右键也可绑定移动、开火等）
+  const mouseHeld = new Set()
   let mouseDown = false
   let paused = false
   let pendingShot = false
@@ -221,6 +222,9 @@ export function createTdmMode(opts = {}) {
     hurtFlash = 0
     acc = 0
     paused = false
+    mouseDown = false
+    mouseHeld.clear()
+    keys.clear()
     bodyAim = match.player ? match.player.angle : 0
     wasAlive = true
     streak = 0
@@ -318,21 +322,38 @@ export function createTdmMode(opts = {}) {
     toWorld(e)
   }
   function onDown(e) {
-    if (e.button !== 0) return
     if (inputBlocked()) return
-    // 点在暂停/结算/按钮上不算开火
+    // 点在暂停/结算/按钮上不算操作
     if (e.target && e.target.closest && e.target.closest('#tdm-hud')) return
     if (paused) return
     toWorld(e)
-    mouseDown = true
+    const code = 'Mouse' + e.button
+    const binds = getBindings()
+    if (binds.pause === code) {
+      if (match.over) {
+        destroy()
+        onExit()
+      } else {
+        setPaused(!paused)
+      }
+      e.preventDefault()
+      return
+    }
+    if (match.over) return
+    mouseHeld.add(code)
+    if (binds.fire === code) mouseDown = true
+    else if (binds.reload === code) match.reload()
     e.preventDefault()
   }
   function onUp(e) {
-    if (e.button === 0) mouseDown = false
+    const code = 'Mouse' + e.button
+    mouseHeld.delete(code)
+    if (e.button === 0 || getBindings().fire === code) mouseDown = false
   }
   function setPaused(v) {
     paused = v
     mouseDown = false
+    mouseHeld.clear()
     keys.clear()
     el.pause.classList.toggle('hidden', !paused)
     if (paused) refreshAutoFireLabel()
@@ -341,8 +362,9 @@ export function createTdmMode(opts = {}) {
     // 键位设置界面打开时，按键全交给它，别让团竞跟着响应（Esc 也不能关暂停）
     if (inputBlocked()) return
     if (e.repeat && e.code !== 'KeyW' && e.code !== 'KeyS') return
-    // Esc：对局结束后直接回主菜单，其余时候开关暂停菜单
-    if (e.code === 'Escape') {
+    const binds = getBindings()
+    // 暂停键跟随自定义键位（默认 Esc）：对局结束后直接回主菜单，其余时候开关暂停菜单
+    if (e.code === (binds.pause || 'Escape')) {
       if (match.over) {
         destroy()
         onExit()
@@ -360,7 +382,7 @@ export function createTdmMode(opts = {}) {
       restart()
       return
     }
-    if (e.code === 'KeyR') {
+    if (e.code === (binds.reload || 'KeyR')) {
       match.reload()
       return
     }
@@ -372,6 +394,7 @@ export function createTdmMode(opts = {}) {
       trySwitchWeapon(Number(e.code.slice(5)) - 1)
       return
     }
+    if (binds.fire && e.code === binds.fire) e.preventDefault()
     if (['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault()
     keys.add(e.code)
   }
@@ -380,6 +403,7 @@ export function createTdmMode(opts = {}) {
   }
   function onBlur() {
     keys.clear()
+    mouseHeld.clear()
     mouseDown = false
   }
   function preventCtx(e) {
@@ -518,7 +542,9 @@ export function createTdmMode(opts = {}) {
       const ta = t
         ? { active: t.aimActive, used: t.aimUsed, angle: t.aimAngle }
         : { active: false, used: false, angle: 0 }
-      const mv = readMove({ keys, mouseHeld: NO_MOUSE, bindings: getBindings(), touchMove: tm })
+      const binds = getBindings()
+      const mv = readMove({ keys, mouseHeld, bindings: binds, touchMove: tm })
+      const keyFire = !!(binds.fire && keys.has(binds.fire))
       // 车体：手机跟左摇杆方向，桌面朝 WASD 的合方向（复活时跟着出生朝向重置）
       if (me.alive && !wasAlive) bodyAim = me.angle
       wasAlive = me.alive
@@ -530,7 +556,7 @@ export function createTdmMode(opts = {}) {
       const aimFallback = isTouchDevice() ? bodyAim : Math.atan2(mouse.y - me.y, mouse.x - me.x)
       const aim = readAim(ta, aimFallback)
       const fireState = readFire({
-        firingHold: mouseDown || !!(t && t.firingHeld),
+        firingHold: mouseDown || keyFire || !!(t && t.firingHeld),
         aimActive: ta.active,
         aimUsed: ta.used,
         scheme: t ? t.scheme : 1,

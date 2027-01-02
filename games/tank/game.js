@@ -1821,10 +1821,7 @@ const PC_ACTION_ORDER = [
   'pause',
   'fire',
 ]
-// 这些键不参与自定义：Esc 用于取消，F11 固定为浏览器全屏
-const PC_MODIFIER_CODES = new Set([
-  'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight',
-])
+// 所有键盘按键（含 Shift / Ctrl / Alt / Esc / F1–F12）与鼠标按键（含左键 / 中键 / 右键 / 侧键）均可绑定
 const PC_MOUSE_LABELS = {
   Mouse0: '鼠标左键',
   Mouse1: '鼠标中键',
@@ -1883,6 +1880,7 @@ function pcKeyLabel(code) {
   if (code.startsWith('Key')) return code.slice(3)
   if (code.startsWith('Digit')) return code.slice(5)
   if (code.startsWith('Numpad')) return `小键盘 ${code.slice(6)}`
+  if (code.startsWith('Mouse')) return `鼠标键 ${Number(code.slice(5)) + 1}`
   return PC_KEY_LABELS[code] || code
 }
 
@@ -2013,25 +2011,7 @@ addEventListener(
     e.preventDefault()
     e.stopPropagation()
     if (e.stopImmediatePropagation) e.stopImmediatePropagation()
-    if (e.code === 'Escape') {
-      // Esc 一般用于取消；正在绑定暂停键时，直接设为 Esc
-      if (pcCapturing === 'pause') {
-        pcBindings.pause = 'Escape'
-        savePcBindings()
-      }
-      pcCapturing = null
-      setPcBindMessage('')
-      renderPcBindings()
-      return
-    }
-    if (e.code === 'F11') {
-      setPcBindMessage('F11 固定用于全屏，不能修改')
-      return
-    }
-    if (PC_MODIFIER_CODES.has(e.code)) {
-      setPcBindMessage('请按下字母、数字或功能键')
-      return
-    }
+    // 任意键盘按键都可以绑定（包括 Shift / Ctrl / Alt / Esc / F1–F12 等）
     const conflict = PC_ACTION_ORDER.find((action) => action !== pcCapturing && pcBindings[action] === e.code)
     if (conflict) {
       setPcBindMessage(`「${pcKeyLabel(e.code)}」已被「${PC_ACTION_NAMES[conflict]}」使用`)
@@ -2119,7 +2099,7 @@ if (pcBindGridEl) {
     const action = btn.dataset.action
     if (!PC_ACTION_NAMES[action]) return
     pcCapturing = pcCapturing === action ? null : action
-    setPcBindMessage(pcCapturing ? `请按下「${PC_ACTION_NAMES[action]}」的新按键（键盘或鼠标）` : '')
+    setPcBindMessage(pcCapturing ? `请按下「${PC_ACTION_NAMES[action]}」的新按键（键盘任意键或鼠标任意键）` : '')
     renderPcBindings()
     sfx('ui')
   })
@@ -2281,6 +2261,7 @@ addEventListener('keydown', (e) => {
   if (!started) return
   if (dead || transition > 0) return
   if (e.code === pcBindings.pause && !e.repeat) {
+    e.preventDefault()
     togglePause()
     return
   }
@@ -2300,12 +2281,24 @@ addEventListener('keydown', (e) => {
     firing = true
     e.preventDefault()
   }
-  if (e.code === pcBindings.reload && !e.repeat) startReload()
+  if (e.code === pcBindings.reload && !e.repeat) {
+    e.preventDefault()
+    startReload()
+  }
   // 数字键 1-6 直接切换武器（测试阶段全部解锁）
   if (/^Digit[1-6]$/.test(e.code) && !e.repeat) setWeapon(Number(e.code.slice(5)) - 1)
-  if (e.code === pcBindings.item1 && !e.repeat) useItem(0)
-  if (e.code === pcBindings.item2 && !e.repeat) useItem(1)
-  if (e.code === pcBindings.item3 && !e.repeat) useItem(2)
+  if (e.code === pcBindings.item1 && !e.repeat) {
+    e.preventDefault()
+    useItem(0)
+  }
+  if (e.code === pcBindings.item2 && !e.repeat) {
+    e.preventDefault()
+    useItem(1)
+  }
+  if (e.code === pcBindings.item3 && !e.repeat) {
+    e.preventDefault()
+    useItem(2)
+  }
 })
 addEventListener('keyup', (e) => {
   keys.delete(e.code)

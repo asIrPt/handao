@@ -2000,7 +2000,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">1.11.12</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">1.11.13</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -2146,7 +2146,7 @@
       <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">100 / 100</span>
       <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">13 / 13</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">1.11.12</span>
+      <span class="m-ver">1.11.13</span>
     </div>
   </div>
 
@@ -2451,8 +2451,8 @@
                 <li><kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> 使用三个道具格（道具栏在地图下方，可直接点击）</li>
                 <li><kbd>Esc</kbd> 暂停游戏，暂停与死亡界面都可返回主菜单</li>
                 <li>团竞对战沿用同一套操作：<kbd>T</kbd> 在 5v5 / 1v1 之间切换并重开，暂停菜单里可打开「按键设置」，结束界面停留 2 秒后按任意键或点击屏幕再来一局</li>
-                <li>主菜单或暂停菜单的「按键设置」中，前进、后退、左右移动、开火、换弹、道具与暂停都可绑定键盘或鼠标按键（含左键 / 右键 / 中键 / 侧键）</li>
-                <li>炮筒瞄准与 F11 全屏为固定操作；鼠标左键只是默认开火键，可改绑</li>
+                <li>主菜单或暂停菜单的「按键设置」中，前进、后退、左右移动、开火、换弹、道具与暂停都可绑定任意键盘按键（含 Shift / Ctrl / Alt / Esc / F1–F12）或鼠标按键（含左键 / 中键 / 右键 / 侧键）</li>
+                <li>炮筒瞄准跟随鼠标为固定操作；鼠标左键只是默认开火键，可改绑到任意键盘或鼠标按键</li>
                 <li>游戏内会屏蔽右键菜单、中键滚动、侧键前进 / 后退、双击选中文字与右键拖动</li>
               </ul>
             </div>
@@ -2583,9 +2583,9 @@
         <button class="menu-btn small" id="pcbind-close" type="button">关闭</button>
       </div>
       <div class="pcbind-body">
-        <p class="pcbind-tip">点击右侧按键，然后按下键盘按键或鼠标按键即可替换（含左键 / 右键 / 中键 / 侧键）。按 Esc 取消（正在设置「暂停」时按 Esc 直接设为 Esc），按键冲突时不会保存。</p>
+        <p class="pcbind-tip">点击右侧按键，然后按下键盘或鼠标上任意按键即可替换（含 Shift / Ctrl / Alt / Esc / F1–F12 等所有键盘按键，以及左键 / 中键 / 右键 / 侧键等鼠标按键）。再点一次正在设置的按键或点「关闭」可取消，按键冲突时不会保存。</p>
         <div class="pcbind-grid" id="pcbind-grid"></div>
-        <p class="pcbind-fixed">固定操作：炮筒跟鼠标瞄准 · F11 / 右上角按钮全屏。所有功能都可绑定键盘或鼠标按键；开火默认鼠标左键，可改绑到其他按键。</p>
+        <p class="pcbind-fixed">固定操作：炮筒跟鼠标瞄准 · 右上角按钮全屏。所有功能都可绑定键盘或鼠标按键；开火默认鼠标左键，可改绑到其他按键。</p>
         <p class="pcbind-msg" id="pcbind-msg"></p>
       </div>
       <div class="pcbind-foot">
@@ -2595,6 +2595,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=1.11.12" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=1.11.13" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>
