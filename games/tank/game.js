@@ -1,4 +1,6 @@
 import { generateMap, T, ITEM_TYPES } from './mapgen.js'
+import { readMove, readAim, readFire, rayHits, isTouchDevice } from './input.js'
+import { createTdmMode } from './tdm-mode.js'
 
 const TILE = 32
 const MAP_W = 31
@@ -7,17 +9,58 @@ const MAP_H = 21
 const SOLID = new Set([T.WALL, T.BOX, T.DOOR, T.CRATE])
 
 const BULLET_SPEED = 620
-const FIRE_INTERVAL = 0.16
-const BASE_MAG = 5
-const BASE_MAX_HP = 3
-const BASE_RANGE_TILES = 6
+// 武器表：伤害 / 弹夹 / 开火间隔 / 射程（格）/ 移速系数 / 换弹时间
+// 120mm 两款带蓄力：按住蓄力，射程从 range 提升到 chargeRange，松开发射
+const WEAPONS = [
+  { id: '30mm', name: '30mm 炮', damage: 10, mag: 13, interval: 0.12, range: 6, move: 1.05, reload: 1.2 },
+  { id: '40mm', name: '40mm 炮', damage: 12, mag: 12, interval: 0.16, range: 6.5, move: 1, reload: 1.4 },
+  { id: '50mm', name: '50mm 炮', damage: 15, mag: 12, interval: 0.2, range: 7, move: 0.97, reload: 1.5 },
+  { id: '90mm', name: '90mm 炮', damage: 20, mag: 8, interval: 0.24, range: 7.5, move: 0.94, reload: 1.7 },
+  {
+    id: '120he',
+    name: '120mm 高爆炮',
+    damage: 30,
+    mag: 5,
+    interval: 0.5,
+    range: 9,
+    move: 0.9,
+    reload: 2,
+    charge: true,
+    chargeRange: 12,
+    // 命中后的爆炸半径（格），范围内其余敌人受 60% 伤害
+    splash: 0.8,
+  },
+  {
+    id: '120ap',
+    name: '120mm 穿甲弹',
+    damage: 45,
+    mag: 5,
+    interval: 0.5,
+    range: 9,
+    move: 0.88,
+    reload: 2.2,
+    charge: true,
+    chargeRange: 12,
+  },
+]
+const CHARGE_TIME = 0.7
+const CHARGE_MOVE_MUL = 0.55
+const BASE_MAX_HP = 100
+const HP_PER_UPGRADE = 30
 const BASE_SPEED = 140
-const RELOAD_TIME = 1.5
 const TRANSITION_TIME = 2
 const TRANSITION_FADE_IN = 0.6
 const TRANSITION_FADE_OUT = 0.7
-const ENEMY_HP = 3
-const BOSS_HP = 10
+const ENEMY_HP = 100
+const BOSS_HP = 200
+const MELEE_DAMAGE = 180
+const RANGED_DAMAGE = 35
+const BOSS_LASER_DAMAGE = 35
+const MEDKIT_HEAL = 80
+// 道具伤害（新量纲下需能一击击杀 100 血小怪）
+const HEAVY_DAMAGE = 100
+const LASER_DAMAGE = 100
+const BOMB_DAMAGE = 120
 const MELEE_SPEED = 92
 const RANGED_SPEED = 64
 const RANGED_RANGE = TILE * 4
@@ -200,6 +243,19 @@ function sfx(name) {
       sfxNoise(0.18, 0.18, 1200, 150)
       sfxTone('square', 500, 120, 0.16, 0.1)
       break
+    // 团竞：连杀播报音（三连音 + 一点金属感）
+    case 'multiKill':
+      sfxTone('square', 660, 660, 0.08, 0.1)
+      sfxTone('square', 880, 880, 0.08, 0.1, 0.08)
+      sfxTone('square', 1100, 1100, 0.15, 0.11, 0.16)
+      sfxNoise(0.12, 0.07, 3200, 1200, 0.01)
+      break
+    // 团竞：团灭播报音（低音一压 + 上扬）
+    case 'wipe':
+      sfxTone('sine', 220, 160, 0.3, 0.16)
+      sfxTone('square', 520, 900, 0.28, 0.1, 0.1)
+      sfxNoise(0.3, 0.12, 800, 300)
+      break
     case 'death':
       sfxTone('sawtooth', 300, 40, 0.9, 0.3)
       sfxNoise(0.7, 0.25, 1200, 60)
@@ -304,6 +360,10 @@ const pcHpEl = document.getElementById('pc-hp')
 const pcAmmoEl = document.getElementById('pc-ammo')
 const pcTimeEl = document.getElementById('pc-time')
 const mobileTimeEl = document.getElementById('m-time')
+const weaponNameEl = document.getElementById('weapon-name')
+const weaponPassEl = document.getElementById('weapon-pass')
+const pcWeaponEl = document.getElementById('pc-weapon')
+const mobileWeaponEl = document.getElementById('m-weapon')
 const mobileLevelEl = document.getElementById('m-level')
 const mobileRunRecordEl = document.getElementById('m-run-record')
 const mobileBestRecordEl = document.getElementById('m-best-record')
@@ -322,6 +382,36 @@ const skillHintEl = document.getElementById('skill-hint')
 const touchMove = { active: false, x: 0, y: 0, used: false, aim: 0 }
 // 右摇杆：控制炮筒朝向并持续开火
 const touchAim = { active: false, x: 0, y: 0, angle: 0, used: false }
+
+// 操控方案：1 = 左手移动、右手瞄准并松手射击；2 = 左手移动同时瞄准、右手按住开火
+const CONTROL_KEY = 'tank_control_scheme_v1'
+let controlScheme = 1
+try {
+  if (localStorage.getItem(CONTROL_KEY) === '2') controlScheme = 2
+} catch {
+  /* 忽略 */
+}
+function controlSchemeName() {
+  return controlScheme === 2
+    ? '方案二：左手移动并瞄准，右手开火'
+    : '方案一：左手移动，右手瞄准射击'
+}
+function refreshControlSchemeUI() {
+  const el = document.getElementById('settings-control-state')
+  if (el) el.textContent = controlSchemeName()
+}
+function setControlScheme(v) {
+  controlScheme = v === 2 ? 2 : 1
+  touchAim.active = false
+  touchAim.used = false
+  firing = false
+  try {
+    localStorage.setItem(CONTROL_KEY, String(controlScheme))
+  } catch {
+    /* 忽略 */
+  }
+  refreshControlSchemeUI()
+}
 const keys = new Set()
 // PC 端按住的自定义鼠标按键（Mouse0 / Mouse1 / ...）
 const mouseHeld = new Set()
@@ -784,24 +874,135 @@ function saveKills() {
 loadKills()
 
 // 升级后的实际数值
+let weaponIndex = 0
+let chargeT = 0
+let chargeHeld = false
+// 蓄力条只在 10% 台阶变化时刷新 HUD，避免每帧写 DOM
+let lastChargeTick = -1
+// 武器体验到期检查的累计时间（每秒一次）
+let passCheckAcc = 0
+function weapon() {
+  return WEAPONS[weaponIndex] || WEAPONS[0]
+}
+
+// ---------- 武器解锁：分享一次，全部武器可用到次日 0 点 ----------
+const WEAPON_PASS_KEY = 'tank_weapon_pass_v1'
+// 免费武器数量：只有 30mm，其余 5 把需要分享解锁
+const FREE_WEAPON_COUNT = 1
+let weaponPassUntil = 0
+
+function nextMidnightTime() {
+  const d = new Date()
+  d.setHours(24, 0, 0, 0)
+  return d.getTime()
+}
+function loadWeaponPass() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WEAPON_PASS_KEY) || 'null')
+    if (raw && Number.isFinite(raw.until) && raw.until > 0) weaponPassUntil = raw.until
+  } catch {
+    /* 忽略 */
+  }
+}
+function saveWeaponPass() {
+  try {
+    localStorage.setItem(WEAPON_PASS_KEY, JSON.stringify({ until: weaponPassUntil }))
+  } catch {
+    /* 忽略 */
+  }
+}
+function weaponPassLeft() {
+  return Math.max(0, weaponPassUntil - Date.now())
+}
+function weaponPassActive() {
+  return weaponPassLeft() > 0
+}
+function weaponUnlocked(i) {
+  return i < FREE_WEAPON_COUNT || weaponPassActive()
+}
+// 分享后解锁：统一续到次日 0 点；已有效时再分享不叠加时长
+function grantWeaponPass() {
+  const renewed = !weaponPassActive()
+  if (renewed) {
+    weaponPassUntil = nextMidnightTime()
+    saveWeaponPass()
+  }
+  updateHud()
+  updateShopUI()
+  return renewed
+}
+// 剩余可用时间文案
+function weaponPassLabel() {
+  const ms = weaponPassLeft()
+  if (ms <= 0) return '全部武器需分享解锁'
+  const min = Math.ceil(ms / 60000)
+  if (min >= 60) return `全武器可用 · 剩余 ${Math.floor(min / 60)} 小时 ${min % 60} 分`
+  return `全武器可用 · 剩余 ${min} 分钟`
+}
+
+// 切换武器：弹夹不超过新武器上限，取消换弹与蓄力；未解锁返回 false
+function setWeapon(i, silent = false) {
+  const idx = Math.max(0, Math.min(WEAPONS.length - 1, i | 0))
+  // 换枪只在开局无敌那 2 秒内允许（silent 是系统内部调用，比如武器体验到期回退）
+  if (!silent && started && !dead && spawnShield <= 0) {
+    sfx('empty')
+    showToast('只能在开局 2 秒内换枪')
+    return false
+  }
+  if (!weaponUnlocked(idx)) {
+    if (!silent) {
+      sfx('empty')
+      showToast(`${WEAPONS[idx].name} 需分享解锁（分享一次全部武器可用到次日 0 点）`)
+    }
+    return false
+  }
+  if (idx === weaponIndex) return true
+  weaponIndex = idx
+  ammo = Math.min(ammo, magSize())
+  reloading = false
+  reloadTimer = 0
+  // 保留剩余开火间隔：否则来回切枪也能把间隔清零，等于绕过射速
+  chargeT = 0
+  chargeHeld = false
+  lastChargeTick = -1
+  if (!silent) sfx('ui')
+  updateHud()
+  return true
+}
+// 只在已解锁的武器之间轮换；dir 为 1 向后、-1 向前（滚轮）
+function cycleWeapon(dir = 1) {
+  const list = []
+  for (let i = 0; i < WEAPONS.length; i++) if (weaponUnlocked(i)) list.push(i)
+  if (list.length <= 1) {
+    sfx('empty')
+    showToast('分享游戏即可解锁其余 5 把武器（可用到次日 0 点）')
+    return false
+  }
+  const cur = list.indexOf(weaponIndex)
+  const next = cur < 0 ? list[0] : list[(cur + (dir >= 0 ? 1 : -1) + list.length) % list.length]
+  return setWeapon(next)
+}
+loadWeaponPass()
+
+
 function magSize() {
-  return BASE_MAG + upgrades.mag
+  return weapon().mag + upgrades.mag
 }
 function maxHp() {
-  return BASE_MAX_HP + upgrades.hp
+  return BASE_MAX_HP + upgrades.hp * HP_PER_UPGRADE
 }
 function playerRange() {
-  return TILE * (BASE_RANGE_TILES + upgrades.range * 0.5)
+  return TILE * (weapon().range + upgrades.range * 0.5)
 }
 function playerSpeed() {
-  return BASE_SPEED * (1 + upgrades.speed * 0.06)
+  return BASE_SPEED * (1 + upgrades.speed * 0.06) * weapon().move
 }
 
 loadProgress()
 
 // ---------- 单局进度存档：未死亡退出时保留 ----------
 const RUN_SAVE_KEY = 'tank_run_save_v1'
-const RUN_SAVE_VERSION = 2
+const RUN_SAVE_VERSION = 3
 // 新手教程：只对「新玩家的第一轮游戏」生效，按关卡逐步解锁敌人 / 机关 / 道具
 const TUTORIAL_KEY = 'tank_tutorial_seen_v1'
 // 累计游戏时长不足 20 分钟的玩家按新玩家处理，强制重新走一遍第一轮教程
@@ -812,7 +1013,7 @@ let tutorialRun = false
 function readRunSave() {
   try {
     const d = JSON.parse(localStorage.getItem(RUN_SAVE_KEY) || 'null')
-    if (!d || (d.v !== 1 && d.v !== 2)) return null
+    if (!d || d.v !== RUN_SAVE_VERSION) return null
     if (!Number.isInteger(d.level) || d.level < 1) return null
     if (!Number.isInteger(d.seed)) return null
     return d
@@ -926,7 +1127,7 @@ let particles = []
 let firing = false
 let fireCd = 0
 let muzzleFlash = 0
-let ammo = BASE_MAG
+let ammo = WEAPONS[0].mag
 let reloading = false
 let reloadTimer = 0
 let transition = 0
@@ -934,6 +1135,8 @@ let transitionAdvanced = false
 let paused = false
 let dead = false
 let started = false // 主界面点了「开始游戏」才进入游戏
+// 团竞模式实例：非空时主游戏（PvE）暂停更新与渲染，画面交给它
+let tdmMode = null
 let levelTime = 0 // 本关用时（秒）
 let totalTime = 0 // 本局总用时（秒）
 let timerHudTick = -1
@@ -954,6 +1157,9 @@ let enemyBullets = []
 let hp = BASE_MAX_HP
 let invuln = 0
 let playerHitFlash = 0
+// 开局无敌时间（秒）：这段时间不掉血，也是唯一允许换枪的窗口
+const SPAWN_SHIELD_TIME = 2
+let spawnShield = 0
 let diedThisFrame = false
 
 // ---------- 关卡 ----------
@@ -1083,11 +1289,16 @@ function newLevel(nextSeed = (Math.random() * 1e9) | 0) {
   ammo = magSize()
   reloading = false
   reloadTimer = 0
+  chargeT = 0
+  chargeHeld = false
+  lastChargeTick = -1
   dead = false
   if (deathScreenEl) deathScreenEl.classList.add('hidden')
 
   // 生命值跨关保留，只有重开一局才回满
   invuln = 0
+  // 过关有渐变黑屏，那段时间不该算进无敌窗口；等渐变结束再开始计时
+  spawnShield = transition > 0 ? 0 : SPAWN_SHIELD_TIME
   playerHitFlash = 0
   enemyBullets = []
   diedThisFrame = false
@@ -1116,13 +1327,21 @@ function updateHud() {
   if (mobileLevelEl) mobileLevelEl.textContent = `第 ${level} 关`
   if (mobileRunRecordEl) mobileRunRecordEl.textContent = String(runRecord)
   if (mobileBestRecordEl) mobileBestRecordEl.textContent = String(bestLevel)
-  const hearts = (() => {
-    const n = Math.max(0, Math.min(hp, maxHp()))
-    return '♥'.repeat(n) + '♡'.repeat(maxHp() - n)
-  })()
-  if (hpEl) hpEl.textContent = hearts
-  if (mobileHpEl) mobileHpEl.textContent = hearts
-  if (pcHpEl) pcHpEl.textContent = hearts
+  const hpText = `${Math.max(0, Math.round(hp))} / ${maxHp()}`
+  if (hpEl) hpEl.textContent = hpText
+  if (mobileHpEl) mobileHpEl.textContent = hpText
+  if (pcHpEl) pcHpEl.textContent = hpText
+
+  const w = weapon()
+  let weaponText = w.name
+  if (w.charge) {
+    if (chargeT >= CHARGE_TIME) weaponText += ' · 蓄满'
+    else if (chargeHeld) weaponText += ` · ${Math.round((chargeT / CHARGE_TIME) * 100)}%`
+  }
+  if (weaponNameEl) weaponNameEl.textContent = weaponText
+  if (weaponPassEl) weaponPassEl.textContent = weaponPassLabel()
+  if (pcWeaponEl) pcWeaponEl.textContent = w.name
+  if (mobileWeaponEl) mobileWeaponEl.textContent = w.name
 
   let ammoText
   if (infiniteAmmoTimer > 0) ammoText = `∞ ${infiniteAmmoTimer.toFixed(1)}s`
@@ -1183,7 +1402,7 @@ function updateTimerHud() {
 function startReload() {
   if (reloading || ammo >= magSize()) return
   reloading = true
-  reloadTimer = RELOAD_TIME
+  reloadTimer = weapon().reload
   spendDurability('mag', 1)
   sfx('reload')
   updateHud()
@@ -1275,7 +1494,7 @@ function playerTileIndex() {
   return ty * map.w + tx
 }
 
-// 走到道具上：按 E→D→C 顺序放进第一个空格；满了就留在原地
+// 走到道具上：按先后顺序放进第一个空格；满了就留在原地
 function pickupItem() {
   const i = playerTileIndex()
   if (i < 0) return
@@ -1396,6 +1615,7 @@ function fireHeavy(a = player.turret) {
     vy: Math.sin(a) * 720,
     traveled: 0,
     heavy: true,
+    damage: HEAVY_DAMAGE,
   })
   muzzleFlash = 0.06
 }
@@ -1469,7 +1689,7 @@ function explodeBomb(b) {
   for (const e of [...enemies]) {
     const ei = Math.floor(e.y / TILE) * map.w + Math.floor(e.x / TILE)
     if (!set.has(ei)) continue
-    damageEnemy(e, 5)
+    damageEnemy(e, BOMB_DAMAGE)
     if (e.hp <= 0) bombKills++
   }
   if (bombKills >= 4) unlockAchievement('noFire')
@@ -1515,7 +1735,7 @@ function fireLaser(a = player.turret) {
     const proj = dx * Math.cos(a) + dy * Math.sin(a)
     if (proj <= 0) continue
     const perp = Math.abs(-dx * Math.sin(a) + dy * Math.cos(a))
-    if (perp <= e.radius + 10) damageEnemy(e, 5)
+    if (perp <= e.radius + 10) damageEnemy(e, LASER_DAMAGE)
   }
   slowTimer = 2
 }
@@ -1526,7 +1746,7 @@ function useItem(slot) {
   if (!t) return
   if (t === T.MEDKIT) {
     if (hp >= maxHp()) return
-    hp = Math.min(maxHp(), hp + 2)
+    hp = Math.min(maxHp(), hp + MEDKIT_HEAL)
     burst(player.x, player.y, '#7dffb0', 10)
     sfx('medkit')
     inventory[slot] = null
@@ -1567,10 +1787,12 @@ const PC_BIND_KEY = 'tank_pc_bindings_v1'
 const PC_BIND_DEFAULTS = {
   forward: 'KeyW',
   backward: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
   reload: 'KeyR',
-  item1: 'KeyE',
-  item2: 'KeyD',
-  item3: 'KeyC',
+  item1: 'KeyC',
+  item2: 'KeyV',
+  item3: 'KeyB',
   pause: 'Escape',
   // 鼠标左键只是默认开火键，也可以改绑到键盘或其他鼠标键
   fire: 'Mouse0',
@@ -1578,6 +1800,8 @@ const PC_BIND_DEFAULTS = {
 const PC_ACTION_NAMES = {
   forward: '前进',
   backward: '后退',
+  left: '左移',
+  right: '右移',
   reload: '换弹',
   item1: '道具 1',
   item2: '道具 2',
@@ -1585,7 +1809,18 @@ const PC_ACTION_NAMES = {
   pause: '暂停',
   fire: '开火',
 }
-const PC_ACTION_ORDER = ['forward', 'backward', 'reload', 'item1', 'item2', 'item3', 'pause', 'fire']
+const PC_ACTION_ORDER = [
+  'forward',
+  'backward',
+  'left',
+  'right',
+  'reload',
+  'item1',
+  'item2',
+  'item3',
+  'pause',
+  'fire',
+]
 // 这些键不参与自定义：Esc 用于取消，F11 固定为浏览器全屏
 const PC_MODIFIER_CODES = new Set([
   'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight',
@@ -1674,6 +1909,23 @@ function loadPcBindings() {
       }
       if (pcValidCode(code)) pcBindings[action] = code
     }
+    // 旧存档把左右键存成 turnLeft / turnRight（1.9.5 的转向键），改名后迁移过来
+    if (!pcValidCode(data && data.left) && pcValidCode(data && data.turnLeft)) pcBindings.left = data.turnLeft
+    if (!pcValidCode(data && data.right) && pcValidCode(data && data.turnRight)) pcBindings.right = data.turnRight
+    // 更早的存档（车体跟鼠标时代）没有左右键：旧道具键 E/D/C 迁到 C/V/B，和左右键撞车的挪回默认
+    const hasLr = pcValidCode(data && (data.left || data.turnLeft)) || pcValidCode(data && (data.right || data.turnRight))
+    if (!hasLr) {
+      if (data && data.item1 === 'KeyE' && data.item2 === 'KeyD' && data.item3 === 'KeyC') {
+        pcBindings.item1 = 'KeyC'
+        pcBindings.item2 = 'KeyV'
+        pcBindings.item3 = 'KeyB'
+      }
+      for (const action of ['item1', 'item2', 'item3']) {
+        if (pcBindings[action] === pcBindings.left || pcBindings[action] === pcBindings.right) {
+          pcBindings[action] = PC_BIND_DEFAULTS[action]
+        }
+      }
+    }
   } catch {
     /* 忽略 */
   }
@@ -1698,6 +1950,17 @@ function renderPcBindings() {
     const label = active ? '按下新按键…' : pcKeyLabel(pcBindings[action])
     return `<div class="pcbind-row"><span class="pcbind-name">${PC_ACTION_NAMES[action]}</span><button class="pcbind-key${active ? ' capturing' : ''}" data-action="${action}" type="button">${label}</button></div>`
   }).join('')
+  syncPcSlotKeyLabels()
+}
+
+// 端游道具栏上的按键提示跟随自定义键位
+function syncPcSlotKeyLabels() {
+  const codes = [pcBindings.item1, pcBindings.item2, pcBindings.item3]
+  for (let i = 0; i < pcSlotEls.length; i++) {
+    const btn = pcSlotEls[i]
+    const kbd = btn && btn.querySelector('kbd')
+    if (kbd) kbd.textContent = pcKeyLabel(codes[i])
+  }
 }
 
 function openPcBindings() {
@@ -1716,6 +1979,11 @@ function closePcBindings() {
   pcCapturing = null
   if (pcBindScreenEl) pcBindScreenEl.classList.add('hidden')
   sfx('ui')
+}
+
+// 键位界面是否开着（团竞用它屏蔽自己的输入）
+function isPcBindOpen() {
+  return !!(pcBindScreenEl && !pcBindScreenEl.classList.contains('hidden'))
 }
 
 function resetPcBindings() {
@@ -1861,6 +2129,7 @@ if (pcBindDoneBtn) pcBindDoneBtn.addEventListener('click', closePcBindings)
 if (pcBindResetBtn) pcBindResetBtn.addEventListener('click', resetPcBindings)
 if (pcBindMenuBtn) pcBindMenuBtn.addEventListener('click', openPcBindings)
 if (pcBindPauseBtn) pcBindPauseBtn.addEventListener('click', openPcBindings)
+syncPcSlotKeyLabels()
 loadPcBindings()
 
 // ---------- 输入 ----------
@@ -1891,6 +2160,97 @@ if (restartRunBtn) restartRunBtn.addEventListener('click', restartRun)
 if (menuFromDeathBtn) menuFromDeathBtn.addEventListener('click', backToMenu)
 if (menuFromPauseBtn) menuFromPauseBtn.addEventListener('click', backToMenu)
 
+// ---------- 团竞模式（测试） ----------
+// 团竞复用关卡模式的下方状态栏 / 手机 HUD，只是内容换成对局数据
+const tdmHudEls = {
+  pcHp: document.getElementById('pc-hp'),
+  pcWeapon: document.getElementById('pc-weapon'),
+  pcAmmo: document.getElementById('pc-ammo'),
+  pcTime: document.getElementById('pc-time'),
+  mHp: document.getElementById('m-hp'),
+  mAmmo: document.getElementById('m-ammo'),
+  mTime: document.getElementById('m-time'),
+  mWeapon: document.getElementById('m-weapon'),
+  mLevel: document.getElementById('m-level'),
+}
+const tdmHudLast = new Map()
+function tdmSet(el, key, text) {
+  if (!el) return
+  if (tdmHudLast.get(key) === text) return
+  tdmHudLast.set(key, text)
+  el.textContent = text
+}
+function tdmHud(info) {
+  const mm = Math.floor(info.timeLeft / 60)
+  const ss = String(Math.floor(info.timeLeft % 60)).padStart(2, '0')
+  const hpTxt = `${Math.max(0, Math.round(info.hp))} / ${info.maxHp}`
+  const ammoTxt = info.reloading ? '换弹中' : `${info.ammo} / ${info.mag}`
+  const timeTxt = `${mm}:${ss}`
+  tdmSet(tdmHudEls.pcHp, 'hp', hpTxt)
+  tdmSet(tdmHudEls.pcWeapon, 'wp', info.weaponName)
+  tdmSet(tdmHudEls.pcAmmo, 'am', ammoTxt)
+  tdmSet(tdmHudEls.pcTime, 'tm', timeTxt)
+  tdmSet(tdmHudEls.mHp, 'mhp', hpTxt)
+  tdmSet(tdmHudEls.mAmmo, 'mam', ammoTxt)
+  tdmSet(tdmHudEls.mTime, 'mtm', `⏱ ${timeTxt}`)
+  tdmSet(tdmHudEls.mWeapon, 'mwp', info.weaponName)
+  tdmSet(tdmHudEls.mLevel, 'mlv', `团竞 ${info.score.A} : ${info.score.B}`)
+}
+
+function startTdmMode() {
+  if (tdmMode) return
+  initAudio()
+  sfx('ui')
+  if (menuScreenEl) menuScreenEl.classList.add('hidden')
+  document.body.classList.add('playing')
+  document.body.classList.add('tdm-on')
+  tdmHudLast.clear()
+  tdmMode = createTdmMode({
+    canvas,
+    ctx,
+    sfx: (name) => sfx(name),
+    onExit: exitTdmMode,
+    // 复用主游戏的坦克造型 + 当前皮肤 + 关卡模式的图块画法
+    drawTank: drawTankFigure,
+    playerLook: () => ({ pal: tankPalette(), skin: tankSkin, muzzle: skinMuzzle(tankSkin) }),
+    drawTile: (kind, x, y, time) => drawTile(kind, x, y, time),
+    tileTypes: T,
+    // 复用手机端摇杆 / 瞄准杆的输入状态
+    readTouch: () => ({
+      moveActive: touchMove.active,
+      moveX: touchMove.x,
+      moveY: touchMove.y,
+      moveAngle: touchMove.aim,
+      aimActive: touchAim.active,
+      aimUsed: touchAim.used,
+      aimAngle: touchAim.angle,
+      firingHeld: firing,
+      scheme: controlScheme,
+    }),
+    // 自动开火开关与关卡模式共用一份状态
+    autoFire: () => autoFire,
+    toggleAutoFire: () => toggleAutoFire(),
+    // 键位跟随关卡模式的按键设置
+    bindings: () => pcBindings,
+    // 暂停菜单里也能打开同一份键位设置；界面开着时团竞自身输入全部让路
+    onOpenBindings: () => openPcBindings(),
+    inputBlocked: () => isPcBindOpen(),
+    onHud: tdmHud,
+  })
+}
+
+function exitTdmMode() {
+  if (!tdmMode) return
+  tdmMode.destroy()
+  tdmMode = null
+  last = performance.now()
+  document.body.classList.remove('playing')
+  document.body.classList.remove('tdm-on')
+  if (menuScreenEl) menuScreenEl.classList.remove('hidden')
+  updateMenuStats()
+  updateHud()
+}
+
 // 端游：点击地图下方的道具格也能使用
 for (let i = 0; i < pcSlotEls.length; i++) {
   const btn = pcSlotEls[i]
@@ -1913,6 +2273,7 @@ addEventListener('keydown', (e) => {
     return
   }
   if (pcBindScreenEl && !pcBindScreenEl.classList.contains('hidden')) return
+  if (tdmMode) return // 团竞模式自己处理按键
   if (!started) return
   if (dead || transition > 0) return
   if (e.code === pcBindings.pause && !e.repeat) {
@@ -1920,7 +2281,13 @@ addEventListener('keydown', (e) => {
     return
   }
   if (paused) return
-  if (e.code === pcBindings.forward || e.code === pcBindings.backward) {
+  // 前后左右都是「按住持续生效」，由 update 每帧组合成八方向
+  if (
+    e.code === pcBindings.forward ||
+    e.code === pcBindings.backward ||
+    e.code === pcBindings.left ||
+    e.code === pcBindings.right
+  ) {
     keys.add(e.code)
     e.preventDefault()
   }
@@ -1930,6 +2297,8 @@ addEventListener('keydown', (e) => {
     e.preventDefault()
   }
   if (e.code === pcBindings.reload && !e.repeat) startReload()
+  // 数字键 1-6 直接切换武器（测试阶段全部解锁）
+  if (/^Digit[1-6]$/.test(e.code) && !e.repeat) setWeapon(Number(e.code.slice(5)) - 1)
   if (e.code === pcBindings.item1 && !e.repeat) useItem(0)
   if (e.code === pcBindings.item2 && !e.repeat) useItem(1)
   if (e.code === pcBindings.item3 && !e.repeat) useItem(2)
@@ -1943,6 +2312,20 @@ addEventListener('blur', () => {
   mouseHeld.clear()
   firing = false
 })
+// 滚轮切换武器（端游）：向下滚下一把，向上滚上一把
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (layoutEditorEl && !layoutEditorEl.classList.contains('hidden')) return
+    if (tutorialScreenEl && !tutorialScreenEl.classList.contains('hidden')) return
+    if (pcBindScreenEl && !pcBindScreenEl.classList.contains('hidden')) return
+    if (tdmMode) return
+    if (!canControl()) return
+    e.preventDefault()
+    cycleWeapon(e.deltaY > 0 ? 1 : -1)
+  },
+  { passive: false }
+)
 // 离开页面时保留累计游玩时间
 addEventListener('pagehide', savePlayTime)
 document.addEventListener('visibilitychange', () => {
@@ -1979,6 +2362,7 @@ addEventListener(
     if (pcBindScreenEl && !pcBindScreenEl.classList.contains('hidden')) return
     if (isLayoutEditing()) return
     if (tutorialScreenEl && !tutorialScreenEl.classList.contains('hidden')) return
+    if (tdmMode) return // 团竞模式自己处理鼠标
     if (!started || dead || transition > 0) return
     if (isUiHit(e.target)) return
 
@@ -2025,6 +2409,8 @@ addEventListener('pointerdown', initAudio)
 addEventListener('keydown', initAudio)
 
 function canControl() {
+  // 团竞模式下也让触控摇杆/按钮生效（PvE 的 update 已经被 tdmMode 拦掉，不会串味）
+  if (tdmMode) return true
   return started && !dead && !paused && transition <= 0
 }
 
@@ -2139,6 +2525,11 @@ if (aimStickEl) {
     touchAim.y = 0
     firing = false
     if (knob) knob.style.transform = 'translate(0px, 0px)'
+    // 团竞模式自己按「按住开火 / 松手蓄力发射」处理，这里不能替 PvE 打一发
+    if (tdmMode) {
+      if (tdmMode.onTouchRelease) tdmMode.onTouchRelease()
+      return
+    }
     if (!shouldFire) return
     if (armedSlot >= 0) {
       // 有选中技能：松手释放技能
@@ -2161,6 +2552,15 @@ if (aimStickEl) {
     aimPointer = e.pointerId
     aimOriginX = e.clientX
     aimOriginY = e.clientY
+    // 方案二：右手按住即持续开火，炮筒方向由左摇杆决定
+    if (controlScheme === 2 && armedSlot < 0) {
+      firing = true
+      touchAim.active = false
+      touchAim.used = false
+      buzz()
+      if (e.cancelable) e.preventDefault()
+      return
+    }
     touchAim.active = true
     touchAim.used = false
     touchAim.x = 0
@@ -2173,6 +2573,7 @@ if (aimStickEl) {
   }, { passive: false })
   document.addEventListener('pointermove', (e) => {
     if (aimPointer !== e.pointerId) return
+    if (controlScheme === 2 && armedSlot < 0) return
     const dx = e.clientX - aimOriginX
     const dy = e.clientY - aimOriginY
     const len = Math.hypot(dx, dy)
@@ -2187,25 +2588,68 @@ if (aimStickEl) {
   }, { passive: false })
   document.addEventListener('pointerup', (e) => {
     if (aimPointer !== e.pointerId) return
+    // 方案二：松手停火，不额外发射
+    if (controlScheme === 2 && armedSlot < 0) {
+      aimPointer = null
+      firing = false
+      return
+    }
     finishAim(true)
   })
   document.addEventListener('pointercancel', (e) => {
     if (aimPointer !== e.pointerId) return
+    if (controlScheme === 2 && armedSlot < 0) {
+      aimPointer = null
+      firing = false
+      return
+    }
     finishAim(false)
   })
 }
 // 换弹 / 道具改为 pointerdown：摇杆按住时也能同时触发
 if (reloadBtn) {
   reloadBtn.addEventListener('pointerdown', (e) => {
+    if (tdmMode) {
+      tdmMode.reloadPlayer()
+      buzz()
+      e.preventDefault()
+      return
+    }
     if (!canControl()) return
     startReload()
     buzz()
     e.preventDefault()
   })
 }
+// 手机端切换武器：点一下切到下一把；武器体验未解锁时改为唤起分享解锁
+if (mobileWeaponEl) {
+  mobileWeaponEl.addEventListener('pointerdown', (e) => {
+    if (tdmMode) {
+      tdmMode.nextWeapon()
+      buzz()
+      e.preventDefault()
+      return
+    }
+    if (!canControl()) return
+    buzz()
+    if (!weaponPassActive()) {
+      showToast('分享游戏即可解锁全部武器到次日 0 点')
+      shareGame(false)
+    } else {
+      cycleWeapon()
+    }
+    e.preventDefault()
+  })
+}
 // 手机端暂停键：等同 PC 端 L 键（继续游戏 / 重来）
 if (pauseBtn) {
   pauseBtn.addEventListener('pointerdown', (e) => {
+    if (tdmMode) {
+      buzz()
+      tdmMode.togglePause()
+      e.preventDefault()
+      return
+    }
     if (dead || transition > 0) return
     buzz()
     togglePause()
@@ -2295,17 +2739,22 @@ function updateAutoFireBtn() {
   autoFireBtn.textContent = `自动开火：${autoFire ? '开' : '关'}`
   autoFireBtn.classList.toggle('on', autoFire)
 }
+// 团竞模式也用同一个自动开火开关
+function toggleAutoFire() {
+  autoFire = !autoFire
+  try {
+    localStorage.setItem(AUTO_FIRE_KEY, autoFire ? '1' : '0')
+  } catch {
+    /* 忽略 */
+  }
+  updateAutoFireBtn()
+  sfx('ui')
+  return autoFire
+}
 updateAutoFireBtn()
 if (autoFireBtn) {
   autoFireBtn.addEventListener('click', () => {
-    autoFire = !autoFire
-    try {
-      localStorage.setItem(AUTO_FIRE_KEY, autoFire ? '1' : '0')
-    } catch {
-      /* 忽略 */
-    }
-    updateAutoFireBtn()
-    sfx('ui')
+    toggleAutoFire()
   })
 }
 const layoutEditorEl = document.getElementById('layout-editor')
@@ -2686,8 +3135,18 @@ function inPit() {
 
 // ---------- 射击 ----------
 
-function shoot() {
+// 范围伤害：高爆弹命中后对周围敌人造成伤害
+function splashDamage(x, y, radius, dmg, exclude) {
+  for (const e of [...enemies]) {
+    if (e === exclude) continue
+    if (Math.hypot(e.x - x, e.y - y) <= radius + e.radius) damageEnemy(e, dmg)
+  }
+  burst(x, y, '#ffb066', 18)
+}
+
+function shoot(rangeOverride = 0) {
   const a = player.turret
+  const w = weapon()
   const muzzle = tankSkin === SKIN_MOSQUITO ? 39 : tankSkin === SKIN_AP ? 33 : 23
   bullets.push({
     x: player.x + Math.cos(a) * muzzle,
@@ -2695,6 +3154,9 @@ function shoot() {
     vx: Math.cos(a) * BULLET_SPEED,
     vy: Math.sin(a) * BULLET_SPEED,
     traveled: 0,
+    damage: w.damage,
+    maxRange: rangeOverride > 0 ? rangeOverride : playerRange(),
+    splash: w.splash ? w.splash * TILE : 0,
   })
   muzzleFlash = 0.06
   sfx('shoot')
@@ -2712,7 +3174,7 @@ function tryShootOnce() {
   }
   shoot()
   spendDurability('range', 1)
-  fireCd = FIRE_INTERVAL
+  fireCd = weapon().interval
   if (infiniteAmmoTimer > 0) {
     updateHud()
   } else {
@@ -2720,6 +3182,44 @@ function tryShootOnce() {
     if (ammo === 0) startReload()
     else updateHud()
   }
+  return true
+}
+
+// 蓄力武器的当前射程：按蓄力进度在基础射程与满蓄力射程之间插值
+function chargedRange() {
+  const w = weapon()
+  if (!w.charge) return 0
+  const t = Math.min(1, chargeT / CHARGE_TIME)
+  return TILE * (w.range + (w.chargeRange - w.range) * t)
+}
+
+// 蓄力武器发射：松手或自动开火蓄满时调用
+function tryShootCharged() {
+  const w = weapon()
+  if (!w.charge) return false
+  // 射速上限：蓄力武器松手发射也要走开火间隔，
+  // 否则连点（按下立刻松开）就能绕开 interval 变成机关枪
+  if (fireCd > 0) return false
+  const canShoot = infiniteAmmoTimer > 0 || (!reloading && ammo > 0)
+  if (!canShoot) {
+    if (!reloading && ammo === 0) {
+      sfx('empty')
+      startReload()
+    }
+    chargeT = 0
+    return false
+  }
+  shoot(chargedRange())
+  spendDurability('range', 1)
+  fireCd = w.interval
+  if (infiniteAmmoTimer > 0) {
+    updateHud()
+  } else {
+    ammo--
+    if (ammo === 0) startReload()
+    else updateHud()
+  }
+  chargeT = 0
   return true
 }
 
@@ -2740,22 +3240,15 @@ function aimLineBlocked(dist) {
 // 瞄准虚线（沿炮筒方向、长度不超过射程）是否与敌人重叠：自动开火判定
 function aimLineHitsEnemy() {
   if (!player) return false
-  const range = playerRange()
-  const ax = Math.cos(player.turret)
-  const ay = Math.sin(player.turret)
-  for (const e of enemies) {
-    const dx = e.x - player.x
-    const dy = e.y - player.y
-    const proj = dx * ax + dy * ay
-    if (proj < 0 || proj > range + e.radius) continue
-    const perp = Math.abs(dx * ay - dy * ax)
-    if (perp > e.radius + 3) continue
-    // 只检查到敌人靠近玩家的一侧，墙后的敌人不自动开火
-    const surface = proj - e.radius
-    if (surface > 0 && aimLineBlocked(surface)) continue
-    return true
-  }
-  return false
+  return rayHits({
+    x: player.x,
+    y: player.y,
+    angle: player.turret,
+    range: playerRange(),
+    targets: enemies,
+    pad: 3,
+    blockedAt: (d) => aimLineBlocked(d),
+  })
 }
 
 // 子弹命中的格子：返回类型和下标，空/坑不挡子弹
@@ -2804,7 +3297,7 @@ function updateBullets(dt) {
       b.y += (b.vy * dt) / steps
       if (!b.heavy) {
         b.traveled += stepLen
-        if (b.traveled > playerRange()) {
+        if (b.traveled > (b.maxRange || playerRange())) {
           gone = true
           break
         }
@@ -2813,7 +3306,9 @@ function updateBullets(dt) {
       if (!hit) {
         const foe = enemies.find((e) => Math.hypot(b.x - e.x, b.y - e.y) < e.radius + 3)
         if (foe) {
-          damageEnemy(foe, b.heavy ? 5 : 1)
+          damageEnemy(foe, b.damage || 1)
+          // 高爆弹：命中点周围再造成一次范围伤害
+          if (b.splash) splashDamage(b.x, b.y, b.splash, Math.round((b.damage || 30) * 0.6), foe)
           burst(b.x, b.y, foe.type === 'boss' ? '#e06a9a' : '#e07a7a', 6)
           gone = true
           break
@@ -3228,7 +3723,7 @@ function updateEnemyBullets(dt) {
         break
       }
       if (Math.hypot(b.x - player.x, b.y - player.y) < player.radius + 3) {
-        damagePlayer(1)
+        damagePlayer(RANGED_DAMAGE)
         dead = true
         break
       }
@@ -3239,7 +3734,7 @@ function updateEnemyBullets(dt) {
 }
 
 function damagePlayer(n = 1) {
-  if (invuln > 0 || diedThisFrame) return
+  if (spawnShield > 0 || invuln > 0 || diedThisFrame) return
   hp -= n
   spendDurability('hp', 1)
   sfx('hurt')
@@ -3257,7 +3752,7 @@ function laserHitCheck(e) {
   const proj = dx * Math.cos(e.laserAngle) + dy * Math.sin(e.laserAngle)
   if (proj <= 0) return
   const perp = Math.abs(-dx * Math.sin(e.laserAngle) + dy * Math.cos(e.laserAngle))
-  if (perp < player.radius + 6) damagePlayer(1)
+  if (perp < player.radius + 6) damagePlayer(BOSS_LASER_DAMAGE)
 }
 
 function spawnBossPits(n) {
@@ -3376,14 +3871,21 @@ function updateEnemies(dt) {
     }
   }
 
-  // 近战怪与玩家重叠超过一半：造成 5 点伤害（不再秒杀）
-  for (const e of enemies) {
+  // 近战怪与玩家重叠超过一半：自爆造成高额伤害，自身同归于尽
+  for (const e of [...enemies]) {
     if (e.type !== 'melee') continue
     const d = Math.hypot(e.x - player.x, e.y - player.y)
     const overlap = (player.radius + e.radius - d) / (2 * Math.min(player.radius, e.radius))
     if (overlap > 0.5) {
       const hpBefore = hp
-      damagePlayer(5)
+      const ex = e.x
+      const ey = e.y
+      damagePlayer(MELEE_DAMAGE)
+      // 自爆移除该近战兵
+      const idx = enemies.indexOf(e)
+      if (idx >= 0) enemies.splice(idx, 1)
+      burst(ex, ey, '#ffb066', 22)
+      sfx('bomb')
       if (diedThisFrame) return
       if (hp < hpBefore) unlockAchievement('heavy')
     }
@@ -3405,6 +3907,7 @@ function startTransition() {
 }
 
 function update(dt) {
+  if (tdmMode) return // 团竞模式接管时主游戏完全不推进
   diedThisFrame = false
 
   // 主界面期间不推进游戏逻辑
@@ -3435,11 +3938,16 @@ function update(dt) {
     if (transition <= 0) {
       transition = 0
       transitionAdvanced = false
+      // 渐变结束、能操作了，才开始算开局无敌（也是可换枪窗口）
+      spawnShield = SPAWN_SHIELD_TIME
     }
     return
   }
 
   if (dead || paused) return
+
+  // 开局无敌倒计时（这段时间不掉血，也是唯一能换枪的窗口）
+  if (spawnShield > 0) spawnShield = Math.max(0, spawnShield - dt)
 
   // 计时器：只在正常游玩时累加
   levelTime += dt
@@ -3478,36 +3986,29 @@ function update(dt) {
     if (laserBeam.timer <= 0) laserBeam = null
   }
 
-  // 手机摇杆直接控制瞄准，松手保持最后朝向；桌面端继续用鼠标
-  const stickMag = Math.hypot(touchMove.x, touchMove.y)
-  const useStick = touchMove.active && stickMag > 0.12
-  if (touchMove.used) {
-    player.angle = touchMove.aim
-  } else {
-    const target = Math.atan2(mouse.y - player.y, mouse.x - player.x)
-    let diff = (target - player.angle + Math.PI) % (Math.PI * 2)
-    if (diff < 0) diff += Math.PI * 2
-    diff -= Math.PI
-    player.angle += diff * Math.min(1, 12 * dt)
-  }
+  // 移动 / 车体 / 瞄准的换算统一来自 input.js（团竞用的是同一份）
+  // 键盘 WASD 组合出八方向移动，车头朝移动方向；炮塔另外跟鼠标
+  const mv = readMove({ keys, mouseHeld, bindings: pcBindings, touchMove })
+  if (touchMove.used) player.angle = touchMove.aim
+  else if (mv.move) player.angle = mv.heading
 
-  // 炮筒方向：右摇杆独立控制；还没用过时跟随车体
-  player.turret = touchAim.used ? touchAim.angle : player.angle
+  // 炮塔：桌面跟鼠标，手机跟右摇杆（没拖过就跟车体）
+  const aimFallback = isTouchDevice()
+    ? player.angle
+    : Math.atan2(mouse.y - player.y, mouse.x - player.x)
+  player.turret = readAim(touchAim, aimFallback)
 
   // 车体视觉角度平滑转向，实际移动方向仍然即时响应
   let bodyDiff = player.angle - bodyAngle
   bodyDiff = Math.atan2(Math.sin(bodyDiff), Math.cos(bodyDiff))
   bodyAngle += bodyDiff * Math.min(1, BODY_TURN_RATE * dt)
 
-  const forwardDown = keys.has(pcBindings.forward) || mouseHeld.has(pcBindings.forward)
-  const backwardDown = keys.has(pcBindings.backward) || mouseHeld.has(pcBindings.backward)
-  const dir = (forwardDown ? 1 : 0) - (backwardDown ? 1 : 0)
   const prevX = player.x
   const prevY = player.y
-  const speedMul = slowTimer > 0 ? 0.2 : 1
+  const speedMul = (slowTimer > 0 ? 0.2 : 1) * (chargeHeld ? CHARGE_MOVE_MUL : 1)
   let targetVel = 0
-  if (useStick) targetVel = player.speed * speedMul * stickCurve(stickMag)
-  else if (dir) targetVel = player.speed * speedMul * dir
+  if (mv.fromStick) targetVel = player.speed * speedMul * mv.throttle
+  else if (mv.move) targetVel = player.speed * speedMul
   const accel =
     (Math.abs(targetVel) > Math.abs(moveVel) ? MOVE_ACCEL_RATE : MOVE_DECEL_RATE) * player.speed * dt
   moveVel = approach(moveVel, targetVel, accel)
@@ -3553,17 +4054,51 @@ function update(dt) {
   // 射击：弹夹打空后自动换弹；弹夹道具期间无限子弹
   fireCd -= dt
   muzzleFlash = Math.max(0, muzzleFlash - dt)
-  if (firing && fireCd <= 0) tryShootOnce()
-  else if (
-    autoFire &&
-    fireCd <= 0 &&
-    touchAim.active &&
-    touchAim.used &&
-    armedSlot < 0 &&
-    aimLineHitsEnemy()
-  ) {
-    // 自动开火：瞄准虚线压住敌人时连续射击
-    tryShootOnce()
+  // 分享获得的武器体验到点后自动退回 30mm
+  passCheckAcc += dt
+  if (passCheckAcc >= 1) {
+    passCheckAcc = 0
+    if (!weaponUnlocked(weaponIndex)) {
+      setWeapon(0, true)
+      showToast('武器体验已到期，分享游戏可继续使用')
+    }
+  }
+  const curWeapon = weapon()
+  // 开火规则统一来自 input.js（团竞用的是同一份）
+  const fireState = readFire({
+    firingHold: firing && armedSlot < 0,
+    aimActive: touchAim.active,
+    aimUsed: touchAim.used,
+    scheme: controlScheme,
+    isCharge: !!curWeapon.charge,
+    autoFire: autoFire && armedSlot < 0,
+    autoTargetOk: aimLineHitsEnemy(),
+    chargeT,
+    chargeTime: CHARGE_TIME,
+  })
+  if (curWeapon.charge) {
+    // 蓄力武器：按住蓄力，松手发射；自动开火时蓄满即发
+    if (fireState.hold) {
+      chargeHeld = true
+      chargeT = Math.min(CHARGE_TIME, chargeT + dt)
+      const tick = Math.floor((chargeT / CHARGE_TIME) * 10)
+      if (tick !== lastChargeTick) {
+        lastChargeTick = tick
+        updateHud()
+      }
+      if (fireState.autoRelease) tryShootCharged()
+    } else if (chargeHeld) {
+      chargeHeld = false
+      if (armedSlot < 0) tryShootCharged()
+      chargeT = 0
+      lastChargeTick = -1
+      updateHud()
+    }
+  } else {
+    chargeT = 0
+    chargeHeld = false
+    // 按住开火；或者自动开火且准星压住敌人时连续射击
+    if (fireState.hold && fireCd <= 0) tryShootOnce()
   }
 
   updateBullets(dt)
@@ -3711,14 +4246,17 @@ function drawTile(t, x, y, time) {
   }
 }
 
-function drawTank() {
-  const p = player
-  const pal = tankPalette()
+// 画一台坦克（履带 + 车体 + 炮塔 + 皮肤专属炮管）
+// 单独抽出来是为了让团竞模式复用同一套造型与皮肤风格
+function drawTankFigure(o) {
+  const pal = o.pal
+  const skin = o.skin ?? 0
+  const flash = o.muzzleFlash || 0
 
-  // 车体（跟随移动方向，使用平滑后的视觉角度）
+  // 车体（跟随车头方向）
   ctx.save()
-  ctx.translate(p.x, p.y)
-  ctx.rotate(bodyAngle)
+  ctx.translate(o.x, o.y)
+  ctx.rotate(o.bodyAngle)
 
   // 履带
   ctx.fillStyle = '#2b3138'
@@ -3738,19 +4276,19 @@ function drawTank() {
 
   // 炮塔 + 炮管（独立朝向，跟随瞄准方向）
   ctx.save()
-  ctx.translate(p.x, p.y)
-  ctx.rotate(p.turret)
+  ctx.translate(o.x, o.y)
+  ctx.rotate(o.turret)
 
   // 炮管（特殊皮肤有专属造型）
   ctx.fillStyle = pal.barrel
   ctx.strokeStyle = pal.stroke
   ctx.lineWidth = 1.5
-  if (tankSkin === SKIN_MOSQUITO) {
+  if (skin === SKIN_MOSQUITO) {
     // 蚊子：细长炮管
     pathRoundRect(6, -1.6, 32, 3.2, 1.6)
     ctx.fill()
     ctx.stroke()
-  } else if (tankSkin === SKIN_AP) {
+  } else if (skin === SKIN_AP) {
     // 穿甲弹：平底 + 锥形弹尖的子弹头造型
     ctx.beginPath()
     ctx.moveTo(6, -4)
@@ -3780,15 +4318,51 @@ function drawTank() {
   ctx.stroke()
 
   // 开火闪光
-  if (muzzleFlash > 0) {
-    const fx = tankSkin === SKIN_MOSQUITO ? 39 : tankSkin === SKIN_AP ? 33 : 23
+  if (flash > 0) {
     ctx.beginPath()
-    ctx.arc(fx, 0, tankSkin === SKIN_AP ? 5.5 : tankSkin === SKIN_MOSQUITO ? 5 : 6, 0, Math.PI * 2)
-    ctx.fillStyle = `rgba(255, 220, 140, ${muzzleFlash / 0.06})`
+    ctx.arc(skinMuzzle(skin), 0, skin === SKIN_AP ? 5.5 : skin === SKIN_MOSQUITO ? 5 : 6, 0, Math.PI * 2)
+    ctx.fillStyle = `rgba(255, 220, 140, ${Math.min(1, flash / 0.06)})`
     ctx.fill()
   }
 
   ctx.restore()
+
+  // 车头指示：车体前端的亮色箭头。画在炮塔之后（最上层），
+  // 这样炮管转到哪个方向都挡不住它，一眼就能看出车头朝向
+  ctx.save()
+  ctx.translate(o.x, o.y)
+  ctx.rotate(o.bodyAngle)
+  ctx.beginPath()
+  ctx.moveTo(9.5, -7)
+  ctx.lineTo(17, 0)
+  ctx.lineTo(9.5, 7)
+  ctx.lineTo(9.5, 2.6)
+  ctx.lineTo(13, 0)
+  ctx.lineTo(9.5, -2.6)
+  ctx.closePath()
+  ctx.fillStyle = '#ffd479'
+  ctx.fill()
+  ctx.strokeStyle = pal.stroke
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.restore()
+}
+
+// 不同皮肤的炮口位置（蚊子炮管更长，穿甲弹次之）
+function skinMuzzle(skin) {
+  return skin === SKIN_MOSQUITO ? 39 : skin === SKIN_AP ? 33 : 23
+}
+
+function drawTank() {
+  drawTankFigure({
+    x: player.x,
+    y: player.y,
+    bodyAngle,
+    turret: player.turret,
+    pal: tankPalette(),
+    skin: tankSkin,
+    muzzleFlash,
+  })
 }
 
 function drawShots() {
@@ -4031,6 +4605,7 @@ function drawHitFlash() {
 }
 
 function draw(time) {
+  if (tdmMode) return // 画面交给团竞模式
   ctx.fillStyle = '#1a1f27'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
 
@@ -4064,20 +4639,10 @@ function draw(time) {
   drawLaserBeam()
   drawExplosions()
 
-  // 瞄准辅助线（长度不超过射程）；手机端跟随炮筒朝向
-  let aimX
-  let aimY
-  if (touchMove.used || touchAim.used) {
-    aimX = player.x + Math.cos(player.turret) * playerRange()
-    aimY = player.y + Math.sin(player.turret) * playerRange()
-  } else {
-    const aimDx = mouse.x - player.x
-    const aimDy = mouse.y - player.y
-    const aimLen = Math.hypot(aimDx, aimDy)
-    const shown = Math.min(aimLen, playerRange())
-    aimX = aimLen > 0 ? player.x + (aimDx / aimLen) * shown : player.x
-    aimY = aimLen > 0 ? player.y + (aimDy / aimLen) * shown : player.y
-  }
+  // 瞄准辅助线：长度始终等于当前射程（120mm 蓄力时随蓄力增长到 12 格）
+  const aimRange = chargeHeld ? chargedRange() || playerRange() : playerRange()
+  const aimX = player.x + Math.cos(player.turret) * aimRange
+  const aimY = player.y + Math.sin(player.turret) * aimRange
   ctx.save()
   ctx.setLineDash([6, 8])
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)'
@@ -4089,6 +4654,17 @@ function draw(time) {
   ctx.restore()
 
   drawTank()
+  // 开局无敌护盾：脚下一圈青色光环
+  if (spawnShield > 0 && player) {
+    const t = Math.min(1, spawnShield / SPAWN_SHIELD_TIME)
+    ctx.save()
+    ctx.strokeStyle = `rgba(140, 220, 255, ${0.35 + 0.45 * t})`
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.arc(player.x, player.y, 20 + 4 * t, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
   drawHitFlash()
 
   // 过关渐变：渐黑 → 停留 → 渐显
@@ -4108,6 +4684,11 @@ let last = performance.now()
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05)
   last = now
+  if (tdmMode) {
+    tdmMode.frame(dt)
+    requestAnimationFrame(frame)
+    return
+  }
   update(dt)
   updateTrophy(dt)
   draw(now)
@@ -4143,6 +4724,8 @@ const menuKillEls = {
   ranged: document.getElementById('menu-kill-ranged'),
   boss: document.getElementById('menu-kill-boss'),
 }
+const tdmBtn = document.getElementById('tdm-btn')
+if (tdmBtn) tdmBtn.addEventListener('click', startTdmMode)
 
 // 把秒数格式化成 "N 秒 / N 分 N 秒 / N 时 N 分"
 function formatDuration(sec) {
@@ -4293,7 +4876,7 @@ function continueRun() {
   if (pauseScreenEl) pauseScreenEl.classList.add('hidden')
   if (upgradeScreenEl) upgradeScreenEl.classList.add('hidden')
   if (skinScreenEl) skinScreenEl.classList.add('hidden')
-  if (save.v === 2 && Array.isArray(save.tiles) && save.mapMeta && Array.isArray(save.enemies)) {
+  if (save.v === RUN_SAVE_VERSION && Array.isArray(save.tiles) && save.mapMeta && Array.isArray(save.enemies)) {
     // 完整恢复：地图、敌人/BOSS、玩家位置与计时
     restoreLevelState(save)
   } else {
@@ -4445,6 +5028,16 @@ soundVolBtns.forEach((btn, i) => {
 if (keybindMenuBtn) keybindMenuBtn.addEventListener('click', openKeySettings)
 updateSoundUI()
 
+// 操控方式：触屏下切换两套方案，PC 键鼠不受影响
+const controlMenuBtn = document.getElementById('control-menu-btn')
+if (controlMenuBtn) {
+  controlMenuBtn.addEventListener('click', () => {
+    setControlScheme(controlScheme === 2 ? 1 : 2)
+    sfx('ui')
+  })
+}
+refreshControlSchemeUI()
+
 // ---------- 成就界面 ----------
 const achScreenEl = document.getElementById('ach-screen')
 const achMenuBtn = document.getElementById('ach-menu-btn')
@@ -4504,21 +5097,23 @@ const TUTORIAL_STEPS = [
   {
     title: '移动：车头跟着方向走',
     html: `
-      <p class="tutorial-text">电脑：<kbd>W</kbd> 前进、<kbd>S</kbd> 后退，车头会朝鼠标方向转动。</p>
+      <p class="tutorial-text">电脑：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 八方向移动（可斜向），车头自动转向移动方向；鼠标只控制炮筒方向。</p>
       <p class="tutorial-text">手机：拖动左下角摇杆移动并转向，车体与炮筒相互独立，可以边跑边打。</p>`,
   },
   {
     title: '射击：瞄准后开火',
     html: `
-      <p class="tutorial-text">电脑：移动鼠标瞄准，按住<b>鼠标左键</b>连续开火，子弹射程 6 格。</p>
-      <p class="tutorial-text">手机：右半屏任意位置按住并拖动即可瞄准炮筒，<b>松手发射一发</b>。</p>
-      <p class="tutorial-text">弹夹 5 发，按 <kbd>R</kbd> 或点「换弹」键换弹（1.5 秒），打空后会自动换弹。</p>`,
+      <p class="tutorial-text">电脑：移动鼠标瞄准，按住<b>鼠标左键</b>连续开火；数字键 <kbd>1</kbd>–<kbd>6</kbd> 或鼠标滚轮切换武器，射程 6–12 格。</p>
+      <p class="tutorial-text">手机：右半屏任意位置按住并拖动即可瞄准炮筒，<b>松手发射一发</b>；点底部武器按钮切换武器。</p>
+      <p class="tutorial-text">30mm 炮永久免费，其余 5 把需要分享游戏解锁：<b>分享一次即可用到次日 0 点</b>，到期后自动退回 30mm。</p>
+      <p class="tutorial-text">120mm 两款炮按住可<b>蓄力</b>，蓄满射程从 9 格提升到 12 格，松手发射。</p>
+      <p class="tutorial-text">弹夹容量随武器变化，按 <kbd>R</kbd> 或点「换弹」键换弹，打空后会自动换弹。</p>`,
   },
   {
     title: '道具：走过拾取，按格使用',
     html: `
-      <p class="tutorial-text">每关场上随机刷新 2 个道具，开过去即可拾取，按 <kbd>E</kbd> → <kbd>D</kbd> → <kbd>C</kbd> 顺序放进第一个空格；三格满了就不能再捡。</p>
-      <p class="tutorial-text">电脑按 <kbd>E</kbd> / <kbd>D</kbd> / <kbd>C</kbd> 或点击地图下方道具格使用；手机点按道具键使用，向左滑动丢弃。</p>
+      <p class="tutorial-text">每关场上随机刷新 2 个道具，开过去即可拾取，按先后顺序放进第一个空格；三格满了就不能再捡。</p>
+      <p class="tutorial-text">电脑按 <kbd>C</kbd> / <kbd>V</kbd> / <kbd>B</kbd> 或点击地图下方道具格使用；手机点按道具键使用，向左滑动丢弃。</p>
       <p class="tutorial-text">方向类道具（闪现 / 重炮 / 推箱 / 激光）：选中后拖动右摇杆瞄准，松手释放。</p>`,
   },
   {
@@ -4530,7 +5125,7 @@ const TUTORIAL_STEPS = [
   {
     title: '敌人与 BOSS',
     html: `
-      <p class="tutorial-text">近战怪与坦克重叠过半会受 <b>5 点伤害</b>，血量不足就会阵亡；远程怪会在 4 格内射击，中 3 发死亡。</p>
+      <p class="tutorial-text">近战怪贴身会<b>自爆</b>，造成 180 伤害，血量不足就会阵亡；远程怪会在 4 格内射击，每发 35 伤害。</p>
       <p class="tutorial-text">每 5 关出现一次 BOSS，会发射穿墙激光并制造坑洞，<b>每次发射激光还会召唤一个随机小兵</b>；击杀后掉落随机道具，还有机会获得颜色或配件。</p>`,
   },
   {
@@ -5471,6 +6066,9 @@ async function shareGame(fromDeath = false) {
     if (can) {
       try {
         await navigator.share(data)
+        // 分享完成即解锁武器体验（全部武器可用到次日 0 点）
+        grantWeaponPass()
+        showToast(weaponPassLabel())
         return
       } catch (err) {
         // 用户主动取消分享时不再弹复制提示
@@ -5479,7 +6077,12 @@ async function shareGame(fromDeath = false) {
     }
   }
   const ok = await copyShareText(`${text}\n${url}`)
-  showToast(ok ? '分享文案和链接已复制' : '复制失败，请手动复制浏览器地址')
+  if (ok) {
+    grantWeaponPass()
+    showToast(`分享链接已复制 · ${weaponPassLabel()}`)
+  } else {
+    showToast('复制失败，请手动复制浏览器地址')
+  }
 }
 
 if (shareMenuBtn) shareMenuBtn.addEventListener('click', () => shareGame(false))
@@ -5614,6 +6217,14 @@ const shopSkinStateEls = {
   [SKIN_MOSQUITO]: document.getElementById('shop-skin-mosquito-state'),
   [SKIN_AP]: document.getElementById('shop-skin-ap-state'),
 }
+// 商店：可分享解锁的武器（下标即 WEAPONS 下标）
+const SHOP_WEAPON_IDX = [1, 2, 3, 4, 5]
+const shopWeaponBtns = {}
+const shopWeaponStateEls = {}
+SHOP_WEAPON_IDX.forEach((i) => {
+  shopWeaponBtns[i] = document.getElementById(`shop-weapon-${WEAPONS[i].id}`)
+  shopWeaponStateEls[i] = document.getElementById(`shop-weapon-${WEAPONS[i].id}-state`)
+})
 
 let shopState = null
 let shopTimer = 0
@@ -5683,6 +6294,13 @@ function updateShopUI() {
       shopSkinStateEls[sp.id].textContent = owned ? '已拥有' : afford ? '点击购买' : '金币不足'
     }
     if (shopSkinBtns[sp.id]) shopSkinBtns[sp.id].disabled = owned || !afford
+  }
+  for (const i of SHOP_WEAPON_IDX) {
+    const unlocked = weaponUnlocked(i)
+    if (shopWeaponStateEls[i]) {
+      shopWeaponStateEls[i].textContent = unlocked ? '今天已解锁' : '点击分享'
+    }
+    if (shopWeaponBtns[i]) shopWeaponBtns[i].disabled = unlocked
   }
 }
 
@@ -5756,6 +6374,11 @@ for (const k of PART_TRACKS) {
 for (const sp of SPECIAL_SKINS) {
   const btn = shopSkinBtns[sp.id]
   if (btn) btn.addEventListener('click', () => buyShopSkin(sp.id))
+}
+for (const i of SHOP_WEAPON_IDX) {
+  const btn = shopWeaponBtns[i]
+  // 想用哪把就从哪张卡点分享：分享成功即解锁全部武器到次日 0 点
+  if (btn) btn.addEventListener('click', () => shareGame(false))
 }
 if (shopBackBtn) shopBackBtn.addEventListener('click', closeShopScreen)
 if (shopMenuBtn) shopMenuBtn.addEventListener('click', openShopScreen)

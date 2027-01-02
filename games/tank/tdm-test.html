@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>团竞测试台 · 田字场</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%;
+    background: #0b0f0e;
+    color: #dfe7e2;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+  #stage {
+    position: relative;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #game {
+    display: block;
+    width: min(92vw, 86vh);
+    height: min(92vw, 86vh);
+    background: #121917;
+    border-radius: 10px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .6);
+  }
+  #topbar {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 14px; align-items: center;
+    padding: 7px 16px; border-radius: 999px;
+    background: rgba(10, 16, 14, .82);
+    border: 1px solid #2a3a34;
+    font-size: 14px; letter-spacing: .4px;
+    backdrop-filter: blur(6px);
+  }
+  #topbar b { font-size: 17px; }
+  .tA { color: #7fd4a0; }
+  .tB { color: #e08c8c; }
+  #help {
+    position: absolute; left: 12px; bottom: 10px;
+    font-size: 12px; line-height: 1.7; color: #7f8f88;
+    background: rgba(10, 16, 14, .72); padding: 8px 12px; border-radius: 8px;
+    border: 1px solid #22302b;
+  }
+  #over {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    background: rgba(6, 10, 9, .72); border-radius: 10px;
+  }
+  #over.show { display: flex; }
+  #over h1 { margin: 0; font-size: 30px; letter-spacing: 2px; }
+  #over p { margin: 0; color: #93a49c; font-size: 13px; }
+  #bossHp { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game"></canvas>
+  <div id="topbar">
+    <span class="tA">A <b id="scoreA">0</b></span>
+    <span id="clock">5:00</span>
+    <span class="tB"><b id="scoreB">0</b> B</span>
+  </div>
+  <div id="help">
+    W / S 前进后退 · 鼠标瞄准 · 左键开火（120mm 按住蓄力，松手发射）<br />
+    R 换弹 · 1–6 换武器（重开一局）· T 切换 1v1 / 5v5（重开一局）· Esc 重开
+  </div>
+  <div id="over">
+    <h1 id="overTitle">A 队胜</h1>
+    <p id="overSub">Esc 重开</p>
+  </div>
+</div>
+
+<script type="module">
+import { parseArena, FIELD_ARENA } from './arena.js'
+import { createTdm, TDM_WEAPONS } from './tdm.js'
+
+const T = 32
+const arena = parseArena(FIELD_ARENA)
+const canvas = document.getElementById('game')
+const ctx = canvas.getContext('2d')
+canvas.width = arena.w * T
+canvas.height = arena.h * T
+
+const scoreAEl = document.getElementById('scoreA')
+const scoreBEl = document.getElementById('scoreB')
+const clockEl = document.getElementById('clock')
+const overEl = document.getElementById('over')
+const overTitleEl = document.getElementById('overTitle')
+const overSubEl = document.getElementById('overSub')
+
+const opts = {
+  teamSize: 1,
+  scoreLimit: 10,
+  timeLimit: 180,
+  botSkill: 'hard',
+  playerWeapon: 3, // 先和 bot 同枪（90mm），方便比手感
+}
+let tdm = createTdm({ arena, ...opts })
+const feed = []
+
+// ---------- 音效（WebAudio 实时合成，和主游戏同一套思路，尽量少写） ----------
+let actx = null
+function audio() {
+  if (!actx) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (AC) actx = new AC()
+    } catch {
+      actx = null
+    }
+  }
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {})
+  return actx
+}
+function tone(type, from, to, dur, vol, delay = 0) {
+  const c = audio()
+  if (!c) return
+  const t0 = c.currentTime + delay
+  const o = c.createOscillator()
+  const g = c.createGain()
+  o.type = type
+  o.frequency.setValueAtTime(from, t0)
+  if (to !== from) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t0 + dur)
+  g.gain.setValueAtTime(0.0001, t0)
+  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * 2), t0 + 0.006)
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+  o.connect(g).connect(c.destination)
+  o.start(t0)
+  o.stop(t0 + dur + 0.03)
+}
+const SFX = {
+  shoot: () => {
+    tone('square', 720, 250, 0.06, 0.05)
+    tone('triangle', 2400, 800, 0.04, 0.03)
+  },
+  hit: () => tone('square', 1400, 700, 0.05, 0.05),
+  hurt: () => {
+    tone('sawtooth', 260, 70, 0.26, 0.16)
+  },
+  boom: () => {
+    tone('sine', 150, 40, 0.32, 0.2)
+    tone('sawtooth', 90, 30, 0.26, 0.12)
+  },
+  reload: () => tone('square', 320, 520, 0.07, 0.05),
+  empty: () => tone('square', 200, 140, 0.05, 0.06),
+  die: () => tone('sawtooth', 320, 40, 0.7, 0.18),
+}
+
+// ---------- 打击反馈（火花 / 枪口火光 / 受击红屏） ----------
+const fx = []
+const muzzle = new Map()
+let hurtFlash = 0
+
+function spark(x, y, color, n = 6) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2
+    const sp = 60 + Math.random() * 160
+    fx.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.22 + Math.random() * 0.18, t: 0 })
+  }
+}
+
+function stepFx(h) {
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const p = fx[i]
+    p.t += h
+    if (p.t >= p.life) {
+      fx.splice(i, 1)
+      continue
+    }
+    p.x += p.vx * h
+    p.y += p.vy * h
+    p.vx *= 0.9
+    p.vy *= 0.9
+  }
+  hurtFlash = Math.max(0, hurtFlash - h * 2.2)
+  for (const [id, m] of muzzle) {
+    m.t -= h
+    if (m.t <= 0) muzzle.delete(id)
+  }
+}
+
+function restart(extra = {}) {
+  Object.assign(opts, extra)
+  tdm = createTdm({ arena, ...opts })
+  feed.length = 0
+  fx.length = 0
+  muzzle.clear()
+  hurtFlash = 0
+  overEl.classList.remove('show')
+}
+
+// ---------- 输入 ----------
+const keys = new Set()
+let mouseDown = false
+const mouse = { x: canvas.width / 2, y: canvas.height / 2 }
+
+function toWorld(e) {
+  const r = canvas.getBoundingClientRect()
+  mouse.x = (e.clientX - r.left) * (canvas.width / r.width)
+  mouse.y = (e.clientY - r.top) * (canvas.height / r.height)
+}
+canvas.addEventListener('mousemove', toWorld)
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return
+  toWorld(e)
+  mouseDown = true
+  e.preventDefault()
+})
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) mouseDown = false
+})
+canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+
+window.addEventListener('keydown', (e) => {
+  const code = e.code
+  if (code === 'Escape') {
+    restart()
+    return
+  }
+  if (code === 'KeyR') {
+    tdm.reload()
+    return
+  }
+  if (code === 'KeyT') {
+    restart({ teamSize: opts.teamSize === 1 ? 5 : 1 })
+    return
+  }
+  if (/^Digit[1-6]$/.test(code)) {
+    restart({ playerWeapon: Number(code.slice(5)) - 1 })
+    return
+  }
+  if (['KeyW', 'KeyS', 'Space', 'ArrowUp', 'ArrowDown'].includes(code)) e.preventDefault()
+  keys.add(code)
+})
+window.addEventListener('keyup', (e) => keys.delete(e.code))
+window.addEventListener('blur', () => {
+  keys.clear()
+  mouseDown = false
+})
+
+// ---------- 绘制 ----------
+const KIND = { FLOOR: 0, WALL: 1, BOX: 2, COVER: 3, PIT: 4, DOOR: 5 }
+
+function drawArena() {
+  const w = tdm.world
+  for (let y = 0; y < arena.h; y++) {
+    for (let x = 0; x < arena.w; x++) {
+      const px = x * T
+      const py = y * T
+      const k = w.kindAt(x, y)
+      if (k === KIND.WALL) {
+        ctx.fillStyle = '#2b3946'
+        ctx.fillRect(px, py, T, T)
+        ctx.fillStyle = '#354656'
+        ctx.fillRect(px, py, T, 4)
+      } else if (k === KIND.FLOOR) {
+        ctx.fillStyle = (x + y) % 2 ? '#18211f' : '#151d1b'
+        ctx.fillRect(px, py, T, T)
+      } else if (k === KIND.COVER) {
+        ctx.fillStyle = '#4d5c3a'
+        ctx.fillRect(px, py, T, T)
+      } else if (k === KIND.PIT) {
+        ctx.fillStyle = '#070a09'
+        ctx.fillRect(px, py, T, T)
+      } else if (k === KIND.BOX) {
+        ctx.fillStyle = '#5a4632'
+        ctx.fillRect(px + 1, py + 1, T - 2, T - 2)
+      }
+    }
+  }
+  // 出生点标记
+  for (const [list, color] of [[arena.spawnA, 'rgba(127,212,160,.18)'], [arena.spawnB, 'rgba(224,140,140,.18)']]) {
+    for (const s of list) {
+      ctx.fillStyle = color
+      ctx.fillRect(s.tx * T + 3, s.ty * T + 3, T - 6, T - 6)
+    }
+  }
+}
+
+function drawUnit(u, me) {
+  if (!u.alive) return
+  const body = me ? '#5fc98e' : u.team === 'A' ? '#4e9f7c' : '#c76a6a'
+  const dark = me ? '#2f7d55' : u.team === 'A' ? '#2b5f4a' : '#7d3b3b'
+  ctx.save()
+  ctx.translate(u.x, u.y)
+  // 车体
+  ctx.rotate(u.angle)
+  ctx.fillStyle = dark
+  ctx.fillRect(-14, -13, 28, 26)
+  ctx.fillStyle = body
+  ctx.fillRect(-11, -10, 22, 20)
+  ctx.restore()
+  // 炮筒
+  ctx.save()
+  ctx.translate(u.x, u.y)
+  ctx.rotate(u.turret)
+  ctx.fillStyle = me ? '#d9ffe9' : '#f0d2d2'
+  ctx.fillRect(4, -3.5, 20, 7)
+  const m = muzzle.get(u.id)
+  if (m && m.t > 0) {
+    const k = m.t / 0.07
+    ctx.fillStyle = `rgba(255,226,138,${k})`
+    ctx.beginPath()
+    ctx.moveTo(22, 0)
+    ctx.lineTo(34, -7 * k)
+    ctx.lineTo(40, 0)
+    ctx.lineTo(34, 7 * k)
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.restore()
+
+  // 血条
+  const hpW = 30
+  const ratio = Math.max(0, u.hp / u.maxHp)
+  ctx.fillStyle = 'rgba(0,0,0,.55)'
+  ctx.fillRect(u.x - hpW / 2 - 1, u.y - 26, hpW + 2, 6)
+  ctx.fillStyle = me ? '#5fc98e' : '#c76a6a'
+  ctx.fillRect(u.x - hpW / 2, u.y - 25, hpW * ratio, 4)
+  if (tdm.time < u.invulnUntil) {
+    ctx.strokeStyle = 'rgba(160,220,255,.8)'
+    ctx.beginPath()
+    ctx.arc(u.x, u.y, 20, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  if (u.charging) {
+    ctx.strokeStyle = 'rgba(255,226,138,.9)'
+    ctx.beginPath()
+    ctx.arc(u.x, u.y, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (u.chargeT / 0.7))
+    ctx.stroke()
+  }
+  if (u.reloading) {
+    ctx.fillStyle = 'rgba(255,255,255,.75)'
+    ctx.font = '10px system-ui'
+    ctx.textAlign = 'center'
+    ctx.fillText('换弹', u.x, u.y + 32)
+  }
+}
+
+function drawAimLine(p) {
+  if (!p || !p.alive) return
+  const w = TDM_WEAPONS[p.weaponIndex]
+  const full = p.charging ? (w.chargeRange || w.range) : w.range
+  const len = full * T
+  ctx.save()
+  ctx.setLineDash([6, 7])
+  ctx.strokeStyle = 'rgba(159,232,190,.32)'
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(p.x, p.y)
+  ctx.lineTo(p.x + Math.cos(p.turret) * len, p.y + Math.sin(p.turret) * len)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawBullets() {
+  for (const b of tdm.bullets) {
+    ctx.fillStyle = '#ffe28a'
+    ctx.beginPath()
+    ctx.arc(b.x, b.y, 3.2, 0, Math.PI * 2)
+    ctx.fill()
+  }
+}
+
+function drawFeed() {
+  ctx.textAlign = 'right'
+  ctx.font = '12px system-ui'
+  let y = 22
+  for (const line of feed) {
+    ctx.fillStyle = `rgba(230,240,235,${Math.min(1, line.t)})`
+    ctx.fillText(line.text, canvas.width - 12, y)
+    y += 18
+  }
+  ctx.textAlign = 'left'
+  // 复活倒计时
+  const me = tdm.player
+  if (me && !me.alive) {
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 18px system-ui'
+    ctx.fillStyle = 'rgba(230,240,235,.9)'
+    ctx.fillText(`${Math.max(0, me.respawnAt - tdm.time).toFixed(1)}s 后复活`, canvas.width / 2, canvas.height / 2 + 60)
+    ctx.textAlign = 'left'
+  }
+}
+
+function syncHud() {
+  const s = tdm.score
+  scoreAEl.textContent = s.A
+  scoreBEl.textContent = s.B
+  const left = Math.max(0, Math.ceil(tdm.timeLeft))
+  clockEl.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+  if (tdm.over) {
+    overTitleEl.textContent = tdm.winner ? `${tdm.winner} 队胜` : '平局'
+    overSubEl.textContent = `比分 ${s.A} : ${s.B} · Esc 重开${opts.teamSize === 1 ? '' : ' · T 切 1v1'}`
+    overEl.classList.add('show')
+  }
+}
+
+// ---------- 主循环 ----------
+const dt = 1 / 60
+let acc = 0
+let last = performance.now()
+
+function frame(now) {
+  const real = Math.min(0.1, (now - last) / 1000)
+  last = now
+  acc += real
+  while (acc >= dt) {
+    acc -= dt
+    step(dt)
+  }
+  render()
+  requestAnimationFrame(frame)
+}
+
+function step(h) {
+  const me = tdm.player
+  const beforeHp = new Map(tdm.units.map((u) => [u.id, u.hp]))
+  const beforeShots = new Map(tdm.units.map((u) => [u.id, u.shots]))
+  const beforeReload = new Map(tdm.units.map((u) => [u.id, u.reloading]))
+  const flyingBefore = tdm.bullets.slice()
+  if (me) {
+    const face = Math.atan2(mouse.y - me.y, mouse.x - me.x)
+    const move = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)
+    tdm.setPlayerIntent({ move, face, aim: face, fire: mouseDown })
+  }
+  tdm.update(h)
+  const flyingAfter = new Set(tdm.bullets)
+
+  // 枪口火光 + 开火音效
+  for (const u of tdm.units) {
+    if (u.shots > (beforeShots.get(u.id) ?? 0)) {
+      muzzle.set(u.id, { t: 0.07 })
+      if (u.isPlayer) SFX.shoot()
+    }
+    if (!beforeReload.get(u.id) && u.reloading && u.isPlayer) SFX.reload()
+  }
+  // 子弹消失 = 命中或撞墙
+  for (const b of flyingBefore) {
+    if (flyingAfter.has(b)) continue
+    spark(b.x, b.y, '#ffe28a', b.splash ? 12 : 5)
+    if (b.team === me?.team && b.ownerId === me?.id) SFX.hit()
+    if (b.splash) SFX.boom()
+  }
+  // 掉血反馈
+  for (const u of tdm.units) {
+    const dmg = (beforeHp.get(u.id) ?? 0) - u.hp
+    if (dmg > 0 && beforeHp.get(u.id) > 0) {
+      spark(u.x, u.y, '#ff8a6a', 8)
+      if (!u.isPlayer) SFX.hit()
+      else hurtFlash = 1
+    }
+  }
+  if (me && beforeHp.get(me.id) > 0 && me.hp <= 0) SFX.die()
+
+  for (const e of tdm.drainEvents()) {
+    if (e.type === 'kill') feed.unshift({ text: `${e.killer} 击杀 ${e.victim}`, t: 3.5 })
+    else if (e.type === 'over') feed.unshift({ text: e.winner ? `${e.winner} 队达成目标` : '时间到', t: 5 })
+  }
+  for (let i = feed.length - 1; i >= 0; i--) {
+    feed[i].t -= h
+    if (feed[i].t <= 0) feed.splice(i, 1)
+  }
+  stepFx(h)
+}
+
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  drawArena()
+  drawAimLine(tdm.player)
+  for (const u of tdm.units) drawUnit(u, u.isPlayer)
+  // 命中火花
+  for (const p of fx) {
+    ctx.globalAlpha = 1 - p.t / p.life
+    ctx.fillStyle = '#ffd98a'
+    ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3)
+  }
+  ctx.globalAlpha = 1
+  drawBullets()
+  drawFeed()
+  if (hurtFlash > 0) {
+    ctx.fillStyle = `rgba(220,60,60,${hurtFlash * 0.22})`
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  syncHud()
+}
+
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>

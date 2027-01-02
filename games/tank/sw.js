@@ -1,9 +1,14 @@
-const CACHE = 'tank-v1.8.14'
+const CACHE = 'tank-v1.10.6'
 const ASSETS = [
   './',
   './index.html',
   './game.js',
   './mapgen.js',
+  './input.js',
+  './arena.js',
+  './bot.js',
+  './tdm.js',
+  './tdm-mode.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

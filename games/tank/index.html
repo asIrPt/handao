@@ -247,7 +247,9 @@
     font-size: 12px;
     color: #93a6ba;
   }
-  .hp { color: #ff6b6b; letter-spacing: 3px; font-size: 15px; }
+  .hp { color: #ff6b6b; letter-spacing: 1px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .weapon-name { color: #cfe0f5; font-size: 13px; letter-spacing: 1px; }
+  .weapon-pass { color: #8fa4b8; font-size: 11px; letter-spacing: 0; }
   .ammo { color: #ffcf7a; font-size: 13px; letter-spacing: 1px; }
   .timer { color: #8fd0ff; font-size: 13px; font-weight: 600; letter-spacing: 0.5px; }
   .ctrl { display: flex; flex-direction: column; gap: 7px; line-height: 1.6; }
@@ -334,7 +336,8 @@
   }
   .pc-stat { display: flex; align-items: baseline; gap: 8px; }
   .pc-label { font-size: 11px; letter-spacing: 0.12em; color: #8fa4b8; }
-  .pc-hearts { font-size: 28px; letter-spacing: 5px; line-height: 1; color: #ff6b6b; }
+  .pc-hearts { font-size: 22px; letter-spacing: 1px; line-height: 1; color: #ff6b6b; font-variant-numeric: tabular-nums; }
+  .pc-weapon { font-size: 20px; font-weight: 700; color: #cfe0f5; }
   .pc-ammo { font-size: 24px; font-weight: 700; color: #ffcf7a; }
   .pc-time { font-size: 20px; font-weight: 600; color: #8fd0ff; }
   /* 端游：地图下方的道具栏 */
@@ -1384,7 +1387,20 @@
     .m-info { display: flex; gap: 14px; align-items: center; font-size: 12px; color: #93a6ba; }
     .m-info b { color: #ffcd5a; font-weight: 600; }
     .m-level { color: #ffcd5a; font-weight: 600; font-size: 13px; }
-    .m-hp { color: #ff6b6b; letter-spacing: 3px; font-size: 22px; font-weight: 700; }
+    .m-hp { color: #ff6b6b; letter-spacing: 1px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    /* 切枪按钮：点一下换成下一把（测试阶段全部解锁） */
+    .m-weapon {
+      pointer-events: auto;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(207, 224, 245, 0.35);
+      background: rgba(18, 22, 29, 0.72);
+      color: #cfe0f5;
+      font: 700 13px/1 "Microsoft YaHei", sans-serif;
+      letter-spacing: 1px;
+      white-space: nowrap;
+    }
+    .m-weapon:active { background: rgba(255, 255, 255, 0.18); }
     .m-ammo { color: #ffcf7a; font-size: 18px; font-weight: 600; }
     .m-time { color: #8fd0ff; font-size: 17px; font-weight: 600; }
     .m-ver { color: #6d7f92; font-size: 11px; letter-spacing: 1px; }
@@ -1714,6 +1730,14 @@
   body.playing { cursor: crosshair; }
   body.playing button,
   body.playing a { cursor: pointer; }
+  /* 团竞模式：只隐藏 PvE 专属面板与道具栏，状态栏（生命/武器/弹夹/时间）沿用 */
+  body.tdm-on .panel,
+  body.tdm-on .pc-items,
+  body.tdm-on .m-items,
+  body.tdm-on .m-side,
+  body.tdm-on .m-skillhint { display: none !important; }
+  body.tdm-on .app { justify-content: center; }
+  body.tdm-on canvas { max-height: calc(100vh - 24px); }
   /* 死亡 / 暂停 / 全屏按钮 / 移动端控件 */
   .death-screen,
   .pause-screen { background: rgba(5, 8, 12, 0.92); }
@@ -1947,20 +1971,21 @@
       </div>
       <!-- 端游：地图下方的醒目状态栏 -->
       <div class="pc-hud">
-        <div class="pc-stat"><span class="pc-label">生命</span><span class="pc-hearts" id="pc-hp">♥♥♥</span></div>
-        <div class="pc-stat"><span class="pc-label">弹夹</span><span class="pc-ammo" id="pc-ammo">5 / 5</span></div>
+        <div class="pc-stat"><span class="pc-label">生命</span><span class="pc-hearts" id="pc-hp">100 / 100</span></div>
+        <div class="pc-stat"><span class="pc-label">武器</span><span class="pc-weapon" id="pc-weapon">30mm 炮</span></div>
+        <div class="pc-stat"><span class="pc-label">弹夹</span><span class="pc-ammo" id="pc-ammo">13 / 13</span></div>
         <div class="pc-stat"><span class="pc-label">用时</span><span class="pc-time" id="pc-time">0.0s</span></div>
       </div>
       <!-- 端游：地图下方的道具栏 -->
       <div class="pc-items">
         <span class="pc-items-title">道具栏</span>
-        <button class="pc-item" id="pc-slot-e" type="button"><kbd>E</kbd><span class="pc-item-name" id="pc-slot-e-name">空</span></button>
-        <button class="pc-item" id="pc-slot-d" type="button"><kbd>D</kbd><span class="pc-item-name" id="pc-slot-d-name">空</span></button>
-        <button class="pc-item" id="pc-slot-c" type="button"><kbd>C</kbd><span class="pc-item-name" id="pc-slot-c-name">空</span></button>
+        <button class="pc-item" id="pc-slot-e" type="button"><kbd>C</kbd><span class="pc-item-name" id="pc-slot-e-name">空</span></button>
+        <button class="pc-item" id="pc-slot-d" type="button"><kbd>V</kbd><span class="pc-item-name" id="pc-slot-d-name">空</span></button>
+        <button class="pc-item" id="pc-slot-c" type="button"><kbd>B</kbd><span class="pc-item-name" id="pc-slot-c-name">空</span></button>
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">1.8.14</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">1.10.6</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -1971,11 +1996,19 @@
       </div>
       <div class="hp-row">
         <span>生命</span>
-        <span class="hp" id="hp">♥♥♥</span>
+        <span class="hp" id="hp">100 / 100</span>
+      </div>
+      <div class="hp-row">
+        <span>武器</span>
+        <span class="weapon-name" id="weapon-name">30mm 炮</span>
+      </div>
+      <div class="hp-row">
+        <span>解锁</span>
+        <span class="weapon-pass" id="weapon-pass">全部武器需分享解锁</span>
       </div>
       <div class="hp-row">
         <span>弹夹</span>
-        <span class="ammo" id="ammo">5 / 5</span>
+        <span class="ammo" id="ammo">13 / 13</span>
       </div>
       <div class="hp-row">
         <span>用时</span>
@@ -1985,10 +2018,13 @@
       <section>
         <h2>操作</h2>
         <div class="ctrl">
-          <div class="row"><span><kbd>W</kbd> 前进　<kbd>S</kbd> 后退</span><span>车头朝鼠标方向</span></div>
-          <div class="row"><span>鼠标左键 / 按住</span><span>射击（6 格 · 弹夹 5 发）</span></div>
+          <div class="row"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 八方向移动</span><span>可斜向，车头朝移动方向</span></div>
+          <div class="row"><span>鼠标移动</span><span>只转炮塔，不影响车身</span></div>
+          <div class="row"><span>鼠标左键 / 按住</span><span>射击（各武器射程不同）</span></div>
+          <div class="row"><span><kbd>1</kbd>–<kbd>6</kbd> 切换武器</span><span>仅开局 2 秒内可换（滚轮同）</span></div>
+          <div class="row"><span>120mm 系列按住</span><span>蓄力提升射程，松手发射</span></div>
           <div class="row"><span><kbd>R</kbd> 换弹（1.5 秒）</span><span>打空自动换弹</span></div>
-          <div class="row"><span><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用道具</span><span>对应三个道具格</span></div>
+          <div class="row"><span><kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> 使用道具</span><span>对应三个道具格</span></div>
           <div class="row"><span><kbd>Esc</kbd> 暂停游戏</span><span>继续 / 重来</span></div>
           <div class="row"><span>走进金色终点</span><span>自动进入下一关</span></div>
         </div>
@@ -2006,10 +2042,10 @@
           <li><i class="sw sw-door"></i>机关门（开关打开）</li>
           <li><i class="sw sw-start"></i>起点</li>
           <li><i class="sw sw-goal"></i>终点</li>
-          <li><i class="sw sw-melee"></i>近战小怪（重叠过半受 5 点伤害）</li>
-          <li><i class="sw sw-ranged"></i>远程小怪（4 格内射击）</li>
+          <li><i class="sw sw-melee"></i>近战小怪（贴身自爆 180 伤）</li>
+          <li><i class="sw sw-ranged"></i>远程小怪（4 格内射击，35 伤）</li>
           <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑 / 召唤小兵）</li>
-          <li><i class="sw sw-medkit"></i>医疗箱（回复 2 点生命）</li>
+          <li><i class="sw sw-medkit"></i>医疗箱（回复 80 生命）</li>
           <li><i class="sw sw-dash"></i>闪现（瞬移 3 格，可穿墙）</li>
           <li><i class="sw sw-cannon"></i>重炮（摧毁墙 / 门 / 推箱）</li>
           <li><i class="sw sw-crate-item"></i>推箱道具（面前生成推箱）</li>
@@ -2017,11 +2053,11 @@
           <li><i class="sw sw-cross-bomb"></i>十炸弹（十字 3 格）</li>
           <li><i class="sw sw-gravity"></i>引力场（收 3×3 推箱）</li>
           <li><i class="sw sw-ammo-item"></i>弹夹（5 秒无限子弹）</li>
-          <li><i class="sw sw-laser"></i>激光（穿墙 5 伤，之后减速）</li>
+          <li><i class="sw sw-laser"></i>激光（穿墙 100 伤，之后减速）</li>
         </ul>
       </section>
 
-      <div class="note">道具都在场上随机刷新，走过即可拾取，按 E→D→C 顺序入栏；已满则不能再捡，也不能替换。近战怪重叠过半会造成 5 点伤害，远程怪 4 格内射击，中 3 发死亡；每 5 关出现 BOSS，它每次发射激光都会召唤一个随机小兵。</div>
+      <div class="note">道具都在场上随机刷新，走过即可拾取，按先后顺序入栏；已满则不能再捡，也不能替换。近战怪贴身会自爆造成 180 伤害，远程怪 4 格内射击、每发 35 伤害；每 5 关出现 BOSS，它的激光 35 伤害，且每次发射都会召唤一个随机小兵。</div>
     </aside>
   </div>
 
@@ -2087,14 +2123,15 @@
   <div class="m-hud">
     <div class="m-info">
       <span class="m-level" id="m-level">第 1 关</span>
+      <button class="m-weapon" id="m-weapon" type="button">30mm 炮</button>
       <span>记录 <b id="m-run-record">1</b></span>
       <span>最高 <b id="m-best-record">1</b></span>
     </div>
     <div class="m-hud-row">
-      <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">♥♥♥</span>
-      <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">5 / 5</span>
+      <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">100 / 100</span>
+      <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">13 / 13</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">1.8.14</span>
+      <span class="m-ver">1.10.6</span>
     </div>
   </div>
 
@@ -2124,6 +2161,7 @@
         <button class="menu-btn" id="upgrade-menu-btn" type="button">配件安装</button>
         <button class="menu-btn" id="skin-menu-btn" type="button">皮肤</button>
         <button class="menu-btn" id="shop-menu-btn" type="button">商店</button>
+        <button class="menu-btn" id="tdm-btn" type="button">团竞对战（测试）</button>
         <button class="menu-btn" id="settings-menu-btn" type="button">设置</button>
       </div>
     </div>
@@ -2158,7 +2196,11 @@
         </button>
         <button class="settings-item" id="share-menu-btn" type="button">
           <span class="settings-name">分享游戏</span>
-          <span class="settings-sub">把游戏分享给好友</span>
+          <span class="settings-sub">分享一次，全部武器可用到次日 0 点</span>
+        </button>
+        <button class="settings-item" id="control-menu-btn" type="button">
+          <span class="settings-name">操控方式</span>
+          <span class="settings-sub" id="settings-control-state">方案一：左手移动，右手瞄准射击</span>
         </button>
         <button class="settings-item" id="ach-menu-btn" type="button">
           <span class="settings-name">成就</span>
@@ -2256,7 +2298,7 @@
         <button class="menu-btn small" id="shop-back" type="button">返回</button>
       </div>
       <p class="shop-desc">
-        配件每 5 小时刷新一次，每种限购 1 件；<span id="shop-countdown">距刷新 --</span>
+        配件每 5 小时刷新一次，每种限购 1 件；<span id="shop-countdown">距刷新 --</span>　武器靠分享解锁（当天有效），皮肤为一次性买断。
       </p>
       <div class="shop-grid">
         <button class="shop-item" id="shop-part-range" type="button">
@@ -2282,6 +2324,39 @@
           <span class="shop-owned">持有 ×<b id="shop-part-hp-owned">0</b></span>
           <span class="shop-price">30 金币</span>
           <span class="shop-state" id="shop-part-hp-state">点击购买</span>
+        </button>
+      </div>
+      <h3 class="shop-subtitle">武器（想用哪把就从哪张卡分享解锁 · 当天有效到次日 0 点）</h3>
+      <div class="shop-skins shop-weapons">
+        <button class="shop-skin" id="shop-weapon-40mm" type="button">
+          <span class="shop-skin-name">40mm 炮</span>
+          <span class="shop-skin-desc">伤害 12 · 12 发 · 6.5 格</span>
+          <span class="shop-skin-price">分享解锁</span>
+          <span class="shop-skin-state" id="shop-weapon-40mm-state">点击分享</span>
+        </button>
+        <button class="shop-skin" id="shop-weapon-50mm" type="button">
+          <span class="shop-skin-name">50mm 炮</span>
+          <span class="shop-skin-desc">伤害 15 · 12 发 · 7 格</span>
+          <span class="shop-skin-price">分享解锁</span>
+          <span class="shop-skin-state" id="shop-weapon-50mm-state">点击分享</span>
+        </button>
+        <button class="shop-skin" id="shop-weapon-90mm" type="button">
+          <span class="shop-skin-name">90mm 炮</span>
+          <span class="shop-skin-desc">伤害 20 · 8 发 · 7.5 格</span>
+          <span class="shop-skin-price">分享解锁</span>
+          <span class="shop-skin-state" id="shop-weapon-90mm-state">点击分享</span>
+        </button>
+        <button class="shop-skin" id="shop-weapon-120he" type="button">
+          <span class="shop-skin-name">120mm 高爆炮</span>
+          <span class="shop-skin-desc">伤害 30 · 蓄力 9→12 格 · 爆炸</span>
+          <span class="shop-skin-price">分享解锁</span>
+          <span class="shop-skin-state" id="shop-weapon-120he-state">点击分享</span>
+        </button>
+        <button class="shop-skin" id="shop-weapon-120ap" type="button">
+          <span class="shop-skin-name">120mm 穿甲弹</span>
+          <span class="shop-skin-desc">伤害 45 · 蓄力 9→12 格</span>
+          <span class="shop-skin-price">分享解锁</span>
+          <span class="shop-skin-state" id="shop-weapon-120ap-state">点击分享</span>
         </button>
       </div>
       <h3 class="shop-subtitle">特殊皮肤</h3>
@@ -2335,7 +2410,7 @@
           <h3>玩法目标</h3>
           <p>驾驶坦克穿过随机生成的迷宫，走进金色终点即可进入下一关。每关的地图、敌人和道具都会重新随机生成。</p>
           <ul class="rule-list">
-            <li>生命值基础 3 点（改装最高 +3，共 6 点），<b>跨关保留</b>；只有死亡后重来才会回满。</li>
+            <li>生命值基础 100 点（改装 3 级，每级 +30，最高 190 点），<b>跨关保留</b>；只有死亡后重来才会回满。</li>
             <li>掉进坑里会直接死亡；生命归零同样结束本局。</li>
             <li>每关都有计时，进入下一关后自动累计；主界面会显示累计游玩总时间与最高纪录的最短通关用时。</li>
             <li>最高关卡纪录会自动保存在本机，主界面与游戏内都会显示。</li>
@@ -2352,21 +2427,26 @@
             <div>
               <h4>电脑</h4>
               <ul class="rule-list">
-                <li><kbd>W</kbd> 前进　<kbd>S</kbd> 后退，车头朝鼠标方向</li>
-                <li>鼠标左键按住射击（射程 6 格）</li>
+                <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 八方向移动（可斜向），车头自动转向移动方向</li>
+                <li>炮筒始终跟着鼠标指向，和车头分离</li>
+                <li>鼠标左键按住射击（射程随武器变化，30mm 6 格 → 120mm 9 格）</li>
+                <li><kbd>1</kbd>–<kbd>6</kbd> 或鼠标滚轮切换武器；120mm 两款按住蓄力、射程从 9 格升到 12 格，松手发射</li>
                 <li><kbd>R</kbd> 换弹（1.5 秒，打空自动换弹）</li>
-                <li><kbd>E</kbd> <kbd>D</kbd> <kbd>C</kbd> 使用三个道具格（道具栏在地图下方，可直接点击）</li>
+                <li><kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> 使用三个道具格（道具栏在地图下方，可直接点击）</li>
                 <li><kbd>Esc</kbd> 暂停游戏，暂停与死亡界面都可返回主菜单</li>
-                <li>主菜单或暂停菜单的「按键设置」中，前进、后退、开火、换弹、道具与暂停都可绑定键盘或鼠标按键（含左键 / 右键 / 中键 / 侧键）</li>
-                <li>鼠标移动瞄准与 F11 全屏为固定操作；鼠标左键只是默认开火键，可改绑</li>
+                <li>主菜单或暂停菜单的「按键设置」中，前进、后退、左右移动、开火、换弹、道具与暂停都可绑定键盘或鼠标按键（含左键 / 右键 / 中键 / 侧键）</li>
+                <li>炮筒瞄准与 F11 全屏为固定操作；鼠标左键只是默认开火键，可改绑</li>
                 <li>游戏内会屏蔽右键菜单、中键滚动、侧键前进 / 后退、双击选中文字与右键拖动</li>
               </ul>
             </div>
             <div>
               <h4>手机</h4>
               <ul class="rule-list">
+                <li>操控方式可在「设置 → 操控方式」切换：方案一为左手移动、右手瞄准后松手射击；方案二为左手摇杆同时控制移动与炮筒方向，右手按住即持续开火</li>
                 <li>左侧摇杆：移动并控制车体朝向</li>
-                <li>右侧瞄准：右半屏任意位置按住拖动都能调整炮筒方向，松手发射一颗子弹，不必点中摇杆</li>
+                <li>右侧瞄准（方案一）：右半屏任意位置按住拖动都能调整炮筒方向，松手发射一颗子弹，不必点中摇杆</li>
+                <li>右侧开火（方案二）：按住右半屏持续射击，松手停火，炮筒跟随左摇杆方向</li>
+                <li>底部关卡信息行上的武器按钮点一下切换武器；武器未解锁时点它会唤起分享，分享成功即可用到次日 0 点</li>
                 <li>自动开火默认开启，可在暂停菜单关闭：瞄准虚线碰到未被墙挡住的敌人时自动连续射击；松手仍会发射一发，方便打箱子</li>
                 <li>车体与炮筒独立，可边跑边往任意方向打</li>
                 <li>三个道具键竖排在右下角：点按使用，向左滑动丢弃</li>
@@ -2391,8 +2471,8 @@
             <li><i class="sw sw-door"></i>机关门（开前挡路）</li>
             <li><i class="sw sw-start"></i>起点</li>
             <li><i class="sw sw-goal"></i>终点（进入下一关）</li>
-            <li><i class="sw sw-melee"></i>近战怪（贴身过半受 5 点伤害）</li>
-            <li><i class="sw sw-ranged"></i>远程怪（4 格内射击）</li>
+            <li><i class="sw sw-melee"></i>近战怪（贴身自爆 180 伤）</li>
+            <li><i class="sw sw-ranged"></i>远程怪（4 格内射击，35 伤）</li>
             <li><i class="sw sw-boss"></i>BOSS（穿墙激光 / 造坑 / 召唤小兵）</li>
           </ul>
         </section>
@@ -2400,7 +2480,7 @@
         <section>
           <h3>道具图例</h3>
           <ul class="help-grid">
-            <li><i class="sw sw-medkit"></i>医疗箱（回复 2 点生命）</li>
+            <li><i class="sw sw-medkit"></i>医疗箱（回复 80 生命）</li>
             <li><i class="sw sw-dash"></i>闪现（瞬移 3 格，可穿墙）</li>
             <li><i class="sw sw-cannon"></i>重炮（摧毁墙 / 门 / 推箱）</li>
             <li><i class="sw sw-crate-item"></i>推箱道具（面前生成推箱）</li>
@@ -2408,26 +2488,27 @@
             <li><i class="sw sw-cross-bomb"></i>十炸弹（十字 3 格）</li>
             <li><i class="sw sw-gravity"></i>引力场（收 3×3 推箱）</li>
             <li><i class="sw sw-ammo-item"></i>弹夹（5 秒无限子弹）</li>
-            <li><i class="sw sw-laser"></i>激光（穿墙 5 伤 + 减速）</li>
+            <li><i class="sw sw-laser"></i>激光（穿墙 100 伤 + 减速）</li>
           </ul>
         </section>
 
         <section>
           <h3>规则细节</h3>
           <ul class="rule-list">
-            <li>每关场上随机刷新 2 个道具，走过即可拾取，按 E→D→C 顺序放入第一个空格；三格满了不能再捡。</li>
-            <li>弹夹 5 发，换弹 1.5 秒；重炮和激光不消耗弹夹。</li>
-            <li>近战怪与坦克重叠过半会造成 5 点伤害；远程怪中 3 发死亡。</li>
-            <li>BOSS 发射穿墙激光并随机制造坑洞，<b>每次发射激光还会召唤一个随机小兵</b>（近战或远程）；中 10 发被击杀，击杀后掉落随机道具。</li>
+            <li>每关场上随机刷新 2 个道具，走过即可拾取，按先后顺序放入第一个空格；三格满了不能再捡。</li>
+            <li>武器解锁：30mm 炮永久免费；其余 5 把靠<b>分享游戏</b>解锁——打开「商店 → 武器」，想用哪把就在哪张卡上点分享，分享完成即全部武器可用到<b>次日 0 点</b>（次数不限，时长不叠加，到期自动退回 30mm）。</li>
+            <li>弹夹容量与射程随武器变化（30mm 13 发 / 40mm 12 / 50mm 12 / 90mm 8 / 120mm 5），换弹 1.2–2.2 秒；重炮和激光不消耗弹夹。</li>
+            <li>近战怪贴身会自爆，造成 180 伤害；远程怪每发 35 伤害；小怪均为 100 血，BOSS 200 血。</li>
+            <li>BOSS 发射穿墙激光（35 伤害）并随机制造坑洞，<b>每次发射激光还会召唤一个随机小兵</b>（近战或远程）；击杀后掉落随机道具。</li>
             <li>炸弹放置 2 秒后爆炸：普通炸弹覆盖 3×3，十炸弹为十字 3 格，均不会留下坑。</li>
             <li>推箱可推入坑中填路；推箱道具在面前一格生成推箱，面前是坑时直接填坑。</li>
-            <li>子弹会被墙和箱子挡住；子弹射程 6 格。</li>
+            <li>子弹会被墙和箱子挡住；子弹射程由当前武器决定（6–12 格）。</li>
             <li>击败 BOSS 有 25% 概率掉落一种随机颜色的坦克皮肤（共 64 色），获得的颜色会保留，可在主界面「皮肤」中切换。</li>
             <li>每通过一关获得 1 金币，每击杀一个怪（近战 / 远程 / BOSS）获得 1 金币，金币可在主界面「商店」中消费。</li>
             <li>商店可用 30 金币购买 1 个配件（射程 / 弹夹 / 移速 / 血量），每 5 小时刷新一次，每种每个周期限购 1 件。</li>
             <li>商店还可用 500 金币购买特殊皮肤「蚊子」（细长炮管）和「穿甲弹」（子弹头炮管），购买后永久拥有，可在「皮肤」中切换。</li>
             <li>BOSS 关若种子号为顺子（如 123、321），击杀 BOSS 必定掉落一个随机配件；配件可在主界面「配件安装」中升级射程 / 弹夹 / 移速 / 血量。</li>
-            <li>改装每项最高 3 级：射程每级 +0.5 格、弹夹每级 +1 发、移速每级 +6%、血量每级 +1 点（生命最高 6 点）。</li>
+            <li>改装每项最高 3 级：射程每级 +0.5 格、弹夹每级 +1 发、移速每级 +6%、血量每级 +30 点（生命最高 190 点）。</li>
             <li>改装按使用消耗耐久（射程开火 / 弹夹换弹 / 移速移动 / 血量受伤），耐久耗尽掉 1 级并回满，配件不退还。</li>
             <li>每轮游戏进行中（含未结束的存档）无法更换配件，只有本局结束后才能继续改装。</li>
             <li>种子号含连续 666 或 888 的 BOSS 关，击杀 BOSS 额外获得成就奖杯 🏆。</li>
@@ -2486,7 +2567,7 @@
       <div class="pcbind-body">
         <p class="pcbind-tip">点击右侧按键，然后按下键盘按键或鼠标按键即可替换（含左键 / 右键 / 中键 / 侧键）。按 Esc 取消（正在设置「暂停」时按 Esc 直接设为 Esc），按键冲突时不会保存。</p>
         <div class="pcbind-grid" id="pcbind-grid"></div>
-        <p class="pcbind-fixed">固定操作：鼠标移动瞄准 · F11 / 右上角按钮全屏。所有功能都可绑定键盘或鼠标按键；开火默认鼠标左键，可改绑到其他按键。</p>
+        <p class="pcbind-fixed">固定操作：炮筒跟鼠标瞄准 · F11 / 右上角按钮全屏。所有功能都可绑定键盘或鼠标按键；开火默认鼠标左键，可改绑到其他按键。</p>
         <p class="pcbind-msg" id="pcbind-msg"></p>
       </div>
       <div class="pcbind-foot">
@@ -2496,6 +2577,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=1.8.14" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=1.10.6" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>
