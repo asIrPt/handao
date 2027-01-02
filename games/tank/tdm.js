@@ -385,7 +385,6 @@ export function createTdm(opts = {}) {
     const sp = pickSpawn(u.team, u)
     // bot 每次复活都重新掷一把枪
     if (!u.isPlayer) u.weaponIndex = botWeaponIndex()
-    const w = weapons[u.weaponIndex]
     u.x = sp.x
     u.y = sp.y
     u.angle = u.team === 'A' ? 0 : Math.PI
@@ -393,7 +392,7 @@ export function createTdm(opts = {}) {
     u.speed = 0
     u.hp = u.maxHp
     u.alive = true
-    u.ammo = w.mag
+    u.ammo = weapons[u.weaponIndex].mag
     u.reloading = false
     u.reloadUntil = 0
     u.fireCd = 0

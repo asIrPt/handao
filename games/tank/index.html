@@ -1736,8 +1736,23 @@
   body.tdm-on .m-items,
   body.tdm-on .m-side,
   body.tdm-on .m-skillhint { display: none !important; }
-  body.tdm-on .app { justify-content: center; }
-  body.tdm-on canvas { max-height: calc(100vh - 24px); }
+  body.tdm-on .app { justify-content: center; align-items: flex-start; padding-top: 6px; }
+  /* 团竞：画布尽量大（只留底部状态栏这点高度），底部空出状态栏（生命 / 武器 / 弹夹 / 时间），
+     避免地图被 HUD 压住；手机端不再给右侧摇杆留 150px 空白 */
+  body.tdm-on canvas {
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 76px);
+    margin-top: 0;
+  }
+  /* 团竞手机端：暂停键移到右上角（顶部中间是比分条），底部只保留团竞比分与切枪按钮 */
+  body.tdm-on .m-pause {
+    left: auto;
+    right: calc(10px + env(safe-area-inset-right));
+    top: calc(8px + env(safe-area-inset-top));
+    transform: none;
+  }
+  body.tdm-on .m-pause:active { transform: scale(0.94); }
+  body.tdm-on .m-info > span:not(.m-level) { display: none; }
   /* 死亡 / 暂停 / 全屏按钮 / 移动端控件 */
   .death-screen,
   .pause-screen { background: rgba(5, 8, 12, 0.92); }
@@ -1985,7 +2000,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">1.10.6</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">1.11.7</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -2131,7 +2146,7 @@
       <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">100 / 100</span>
       <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">13 / 13</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">1.10.6</span>
+      <span class="m-ver">1.11.7</span>
     </div>
   </div>
 
@@ -2418,6 +2433,7 @@
             <li>每 5 关出现一次 BOSS；进入下一关时，出生房间不会刷新怪物。</li>
             <li>每关的随机种子号决定地图布局（同一号码地图相同），但怪物、掉落与皮肤不受种子影响。</li>
             <li>死亡界面会显示本局到达的关卡与一句鼓励语，可重新开始或返回主菜单。</li>
+            <li>主界面「团竞对战（测试）」进入 5v5 团竞：对局禁用道具、场景静态，先得 40 分或 5 分钟内比分高者胜，阵亡 3 秒后复活（复活后 1.5 秒无敌，且仅此时可换枪），每局 bot 强度随机；团竞不占用关卡存档，且所有单位使用基础属性（不享受关卡模式的配件改装加成）。团竞对局获胜获得 5 金币，失败或平局获得 1 金币（金币与关卡模式共用）。</li>
           </ul>
         </section>
 
@@ -2430,10 +2446,11 @@
                 <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 八方向移动（可斜向），车头自动转向移动方向</li>
                 <li>炮筒始终跟着鼠标指向，和车头分离</li>
                 <li>鼠标左键按住射击（射程随武器变化，30mm 6 格 → 120mm 9 格）</li>
-                <li><kbd>1</kbd>–<kbd>6</kbd> 或鼠标滚轮切换武器；120mm 两款按住蓄力、射程从 9 格升到 12 格，松手发射</li>
-                <li><kbd>R</kbd> 换弹（1.5 秒，打空自动换弹）</li>
+                <li><kbd>1</kbd>–<kbd>6</kbd> 或鼠标滚轮切换武器（仅开局 / 复活后的无敌时间内：关卡 2 秒，团竞 1.5 秒）；120mm 两款按住蓄力、射程从 9 格升到 12 格，松手发射</li>
+                <li><kbd>R</kbd> 换弹（各武器 1.2–2.2 秒，打空自动换弹）</li>
                 <li><kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> 使用三个道具格（道具栏在地图下方，可直接点击）</li>
                 <li><kbd>Esc</kbd> 暂停游戏，暂停与死亡界面都可返回主菜单</li>
+                <li>团竞对战沿用同一套操作：<kbd>T</kbd> 在 5v5 / 1v1 之间切换并重开，暂停菜单里可打开「按键设置」，结束界面停留 2 秒后按任意键或点击屏幕再来一局</li>
                 <li>主菜单或暂停菜单的「按键设置」中，前进、后退、左右移动、开火、换弹、道具与暂停都可绑定键盘或鼠标按键（含左键 / 右键 / 中键 / 侧键）</li>
                 <li>炮筒瞄准与 F11 全屏为固定操作；鼠标左键只是默认开火键，可改绑</li>
                 <li>游戏内会屏蔽右键菜单、中键滚动、侧键前进 / 后退、双击选中文字与右键拖动</li>
@@ -2446,14 +2463,15 @@
                 <li>左侧摇杆：移动并控制车体朝向</li>
                 <li>右侧瞄准（方案一）：右半屏任意位置按住拖动都能调整炮筒方向，松手发射一颗子弹，不必点中摇杆</li>
                 <li>右侧开火（方案二）：按住右半屏持续射击，松手停火，炮筒跟随左摇杆方向</li>
-                <li>底部关卡信息行上的武器按钮点一下切换武器；武器未解锁时点它会唤起分享，分享成功即可用到次日 0 点</li>
-                <li>自动开火默认开启，可在暂停菜单关闭：瞄准虚线碰到未被墙挡住的敌人时自动连续射击；松手仍会发射一发，方便打箱子</li>
+                <li>底部关卡信息行上的武器按钮点一下切换武器，仅限开局 / 复活后的无敌时间内（关卡 2 秒、团竞 1.5 秒）；关卡模式武器未解锁时点它会唤起分享，分享成功即可用到次日 0 点</li>
+                <li>自动开火默认开启，可在暂停菜单关闭：瞄准虚线碰到未被墙挡住的敌人时自动连续射击（120mm 蓄力武器会持续蓄力，蓄满自动发射）；松手仍会发射一发，方便打箱子</li>
                 <li>车体与炮筒独立，可边跑边往任意方向打</li>
                 <li>三个道具键竖排在右下角：点按使用，向左滑动丢弃</li>
                 <li>方向类技能（闪现 / 重炮 / 推箱 / 激光）：点技能键选中后，拖动右摇杆瞄准，松手释放</li>
-                <li>顶部显示关卡纪录与用时；「暂停」中可继续、重来或返回主菜单</li>
+                <li>底部显示关卡纪录、血量、弹夹与用时；「暂停」中可继续、重来、开关自动开火、打开键位设置或返回主菜单</li>
                 <li>主界面或暂停菜单中可打开「键位设置」，拖动移动、开火、换弹、三个道具键、血量、弹夹与计时控件分别调整位置；控件重叠时可点击面板下方名称切换选中</li>
                 <li>两侧图例点击标题即可收起 / 展开，收起状态会保存在本机</li>
+                <li>团竞对战（手机）：左摇杆移动；方案一右侧拖动瞄准、松手发射，开启自动开火后准星压住敌人自动连发；方案二按住右半屏持续开火，炮筒跟随左摇杆。「换弹」键换弹，点底部武器名换枪（仅复活后 1.5 秒无敌内），右上「暂停」可继续 / 自动开火 / 重开一局 / 返回主菜单；结束后停留 2 秒才可再来一局</li>
               </ul>
             </div>
           </div>
@@ -2577,6 +2595,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=1.10.6" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=1.11.7" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>

@@ -16,7 +16,8 @@ import { readMove, readAim, readFire, rayHits, cycleIndex, isTouchDevice } from 
 
 const TILE = 32
 const STEP = 1 / 60
-// 镜头缩放：1.05 ≈ 关卡模式的格子大小，整张图基本都在画面里
+// 镜头缩放：恢复成和关卡模式一致的 1.05（整张地图正好铺满画布高度），
+// 底部 HUD 由页面在画布下方单独留空，不会再盖到地图
 const ZOOM = 1.05
 const KIND = { FLOOR: 0, WALL: 1, BOX: 2, COVER: 3, PIT: 4, DOOR: 5 }
 
@@ -26,7 +27,7 @@ const DEFAULT_OPTS = {
   timeLimit: 300,
   // 每个 bot 开局掷一次难度（整局固定），一局里强弱的搭配每局都不同
   botSkill: 'random',
-  playerWeapon: 3, // 先和 bot 同枪（90mm），方便比手感
+  playerWeapon: 0, // 和关卡模式一样默认 30mm 炮
 }
 
 // 队伍配色：玩家用自己选的皮肤，队友青绿，敌人红（造型与主游戏完全一致）
@@ -44,9 +45,18 @@ const STYLE = `
 #tdm-hud .tdm-a { color: #7fd4a0; }
 #tdm-hud .tdm-b { color: #e08c8c; }
 #tdm-hud .tdm-clock { color: #9fb2a9; font-variant-numeric: tabular-nums; min-width: 46px; text-align: center; }
-#tdm-hud .tdm-help { position: absolute; left: 12px; bottom: 10px; color: #7f8f88;
+/* 说明 / 图例：放在画面左侧偏上方（地图左侧的空白区），不再压住摇杆和底部 HUD */
+#tdm-hud .tdm-help { position: absolute; left: 12px; top: 12px; color: #7f8f88;
   font-size: 12px; line-height: 1.7; background: rgba(12, 17, 22, .7);
-  padding: 8px 12px; border-radius: 8px; border: 1px solid #22302b; }
+  padding: 8px 12px; border-radius: 8px; border: 1px solid #22302b; max-width: 236px; }
+/* 端游 / 手机两套说明文案，按设备切换 */
+#tdm-hud .tdm-help-m { display: none; }
+@media (hover: none), (max-width: 900px) {
+  #tdm-hud .tdm-help { left: 10px; top: 10px; max-width: 152px; font-size: 10.5px;
+    line-height: 1.5; padding: 6px 8px; background: rgba(12, 17, 22, .82); }
+  #tdm-hud .tdm-help-d { display: none; }
+  #tdm-hud .tdm-help-m { display: block; }
+}
 #tdm-hud .tdm-over { position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 10px;
   background: rgba(8, 12, 15, .74); pointer-events: auto; }
@@ -77,6 +87,8 @@ export function createTdmMode(opts = {}) {
   const ctx = opts.ctx
   const sfx = opts.sfx || (() => {})
   const onExit = opts.onExit || (() => {})
+  // 对局结束时通知主游戏发奖励（数组：获胜 5 金币，失败 / 平局 1 金币）
+  const onResult = opts.onResult || null
   // 主游戏传进来的坦克画法与玩家当前皮肤
   const drawTank = opts.drawTank || null
   const playerLook = opts.playerLook || (() => null)
@@ -123,10 +135,16 @@ export function createTdmMode(opts = {}) {
       <b data-ref="bannerTitle"></b>
       <span data-ref="bannerSub"></span>
     </div>
-    <div class="tdm-help">
+    <div class="tdm-help tdm-help-d">
       WASD 八方向移动 · 鼠标瞄准炮筒 · 左键开火（120mm 按住蓄力，松手发射）<br />
-      R 换弹 · T 切 5v5 / 1v1（重开）· Esc 暂停<br />
-      换枪只在复活后的无敌时间内（1.5 秒），1–6 或滚轮；每局 bot 强度随机
+      R 换弹 · 1–6 或滚轮换枪（仅复活后的 1.5 秒无敌内）· T 切换 5v5 / 1v1（重开）· Esc 暂停<br />
+      5v5 先得 40 分或 5 分钟到比分高者胜 · 阵亡 3 秒后复活 · 每局 bot 强度随机
+    </div>
+    <div class="tdm-help tdm-help-m">
+      左摇杆移动 · 右侧摇杆：方案一拖动瞄准、松手发射；方案二按住持续开火（炮筒跟左摇杆）<br />
+      「换弹」键换弹 · 点底部武器名换枪（仅复活后的 1.5 秒无敌内）<br />
+      开启自动开火后，方案一准星压住敌人会自动连发（120mm 蓄满自动发射）<br />
+      右上「暂停」：继续 / 自动开火 / 重开一局 / 返回主菜单
     </div>
     <div class="tdm-over hidden">
       <h1 data-ref="title">A 队胜</h1>
@@ -183,6 +201,16 @@ export function createTdmMode(opts = {}) {
   let streak = 0
   let firstBlood = false
   let bannerT = 0
+  // 结算界面停留 2 秒后才接受「按任意键 / 点击屏幕再来一局」，避免误触跳过
+  const OVER_WAIT = 2
+  const WIN_COINS = 5
+  const LOSE_COINS = 1
+  let overAt = 0
+  let lastReward = 0
+  function overWaitLeft() {
+    if (!match.over || !overAt) return 0
+    return Math.max(0, OVER_WAIT - (performance.now() - overAt) / 1000)
+  }
 
   function restart(extra = {}) {
     Object.assign(cfg, extra)
@@ -198,6 +226,8 @@ export function createTdmMode(opts = {}) {
     streak = 0
     firstBlood = false
     bannerT = 0
+    overAt = 0
+    lastReward = 0
     el.over.classList.add('hidden')
     el.pause.classList.add('hidden')
     el.banner.classList.add('hidden')
@@ -325,8 +355,9 @@ export function createTdmMode(opts = {}) {
     if (paused) return
     // 对局结束后按任意键再来一局（Esc 留给暂停菜单里的返回主菜单）
     if (match.over) {
-      restart()
       e.preventDefault()
+      if (overWaitLeft() > 0) return
+      restart()
       return
     }
     if (e.code === 'KeyR') {
@@ -397,9 +428,9 @@ export function createTdmMode(opts = {}) {
     }
   }
 
-  // 结算界面：点一下（手机上就是按一下屏幕）再来一局
+  // 结算界面：点一下（手机上就是按一下屏幕）再来一局（停留 2 秒后生效）
   function onOverClick() {
-    if (!match.over || paused) return
+    if (!match.over || paused || overWaitLeft() > 0) return
     restart()
   }
 
@@ -809,9 +840,21 @@ export function createTdmMode(opts = {}) {
       })
     }
     if (match.over && el.over.classList.contains('hidden')) {
+      overAt = performance.now()
       el.title.textContent = match.winner ? `${match.winner} 队胜` : '平局'
-      el.sub.textContent = `比分 ${score.A} : ${score.B} · 按任意键 / 点击屏幕再来一局 · Esc 返回主菜单`
+      const win = !!(match.winner && match.winner === match.config.playerTeam)
+      lastReward = win ? WIN_COINS : LOSE_COINS
+      if (onResult) onResult({ win, draw: !match.winner, reward: lastReward, winner: match.winner, score: { ...score } })
       el.over.classList.remove('hidden')
+    }
+    if (match.over) {
+      const wait = overWaitLeft()
+      const rewardText = lastReward > 0 ? ` · 金币 +${lastReward}` : ''
+      const sub =
+        wait > 0
+          ? `比分 ${score.A} : ${score.B}${rewardText} · ${wait.toFixed(1)} 秒后可再来一局 · Esc 返回主菜单`
+          : `比分 ${score.A} : ${score.B}${rewardText} · 按任意键 / 点击屏幕再来一局 · Esc 返回主菜单`
+      if (el.sub.textContent !== sub) el.sub.textContent = sub
     }
   }
 

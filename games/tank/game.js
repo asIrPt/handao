@@ -2236,6 +2236,10 @@ function startTdmMode() {
     onOpenBindings: () => openPcBindings(),
     inputBlocked: () => isPcBindOpen(),
     onHud: tdmHud,
+    // 团竞奖励：获胜 +5 金币，失败 / 平局 +1 金币（金币与关卡模式共用）
+    onResult: (r) => {
+      if (r && r.reward > 0) addCoins(r.reward)
+    },
   })
 }
 
