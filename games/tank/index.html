@@ -1744,11 +1744,11 @@
     max-height: calc(100vh - 76px);
     margin-top: 0;
   }
-  /* 团竞手机端：暂停键移到右上角（顶部中间是比分条），底部只保留团竞比分与切枪按钮 */
+  /* 团竞手机端：暂停键移到右侧、全屏按钮下方（顶部中间是比分条，右上角是全屏按钮，避免重叠） */
   body.tdm-on .m-pause {
     left: auto;
     right: calc(10px + env(safe-area-inset-right));
-    top: calc(8px + env(safe-area-inset-top));
+    top: calc(48px + env(safe-area-inset-top));
     transform: none;
   }
   body.tdm-on .m-pause:active { transform: scale(0.94); }
@@ -2000,7 +2000,7 @@
       </div>
     </div>
     <aside class="panel">
-      <h1>坦克尖兵 · 射击版 <span class="ver">1.11.7</span></h1>
+      <h1>坦克尖兵 · 射击版 <span class="ver">1.11.8</span></h1>
       <div class="meta">
         <span class="lv" id="level">第 1 关</span>
         <span class="seed">种子 <span id="seed">—</span></span>
@@ -2146,7 +2146,7 @@
       <span class="m-hp" id="m-hp" data-layout-key="hp" data-layout-label="血量">100 / 100</span>
       <span class="m-ammo" id="m-ammo" data-layout-key="ammo" data-layout-label="弹夹">13 / 13</span>
       <span class="m-time" id="m-time" data-layout-key="time" data-layout-label="计时">⏱ 0.0s</span>
-      <span class="m-ver">1.11.7</span>
+      <span class="m-ver">1.11.8</span>
     </div>
   </div>
 
@@ -2471,7 +2471,7 @@
                 <li>底部显示关卡纪录、血量、弹夹与用时；「暂停」中可继续、重来、开关自动开火、打开键位设置或返回主菜单</li>
                 <li>主界面或暂停菜单中可打开「键位设置」，拖动移动、开火、换弹、三个道具键、血量、弹夹与计时控件分别调整位置；控件重叠时可点击面板下方名称切换选中</li>
                 <li>两侧图例点击标题即可收起 / 展开，收起状态会保存在本机</li>
-                <li>团竞对战（手机）：左摇杆移动；方案一右侧拖动瞄准、松手发射，开启自动开火后准星压住敌人自动连发；方案二按住右半屏持续开火，炮筒跟随左摇杆。「换弹」键换弹，点底部武器名换枪（仅复活后 1.5 秒无敌内），右上「暂停」可继续 / 自动开火 / 重开一局 / 返回主菜单；结束后停留 2 秒才可再来一局</li>
+                <li>团竞对战（手机）：左摇杆移动；方案一右侧拖动瞄准、松手发射，开启自动开火后准星压住敌人自动连发；方案二按住右半屏持续开火，炮筒跟随左摇杆。「换弹」键换弹，点底部武器名换枪（仅复活后 1.5 秒无敌内），右侧「暂停」可继续 / 自动开火 / 重开一局 / 返回主菜单；结束后停留 2 秒才可再来一局</li>
               </ul>
             </div>
           </div>
@@ -2595,6 +2595,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=1.11.7" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
+  <script type="module" src="./game.js?v=1.11.8" onerror="window.__tankLoadFailed && window.__tankLoadFailed()"></script>
 </body>
 </html>
